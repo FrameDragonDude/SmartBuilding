@@ -10,6 +10,7 @@ import 'widgets/invoice_line_items_card.dart';
 import 'widgets/invoice_action_buttons.dart';
 import 'widgets/utility_reading_visual_content.dart';
 import 'widgets/bieu_phi_dich_vu_modal.dart';
+import 'thanh_toan_screen.dart';
 
 class HoaDonScreen extends StatelessWidget {
   final String? residentId;
@@ -313,9 +314,21 @@ class HoaDonScreen extends StatelessWidget {
                             InvoiceActionButtons(
                               paymentButtonText: 'Thanh toán ngay',
                               onPaymentPressed: () {
-                                context.read<InvoiceCubit>().payInvoice(
-                                  invoiceId: detail.id,
-                                  amount: detail.remainingAmount > 0 ? detail.remainingAmount : detail.totalAmount,
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (ctx) => BlocProvider.value(
+                                      value: context.read<InvoiceCubit>(),
+                                      child: ThanhToanScreen(
+                                        invoiceId: detail.id,
+                                        invoiceCode: detail.invoiceCode,
+                                        apartmentNumber: detail.apartmentNumber,
+                                        amount: detail.remainingAmount > 0
+                                            ? detail.remainingAmount
+                                            : detail.totalAmount,
+                                      ),
+                                    ),
+                                  ),
                                 );
                               },
                             ),
