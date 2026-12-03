@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../configs/theme/app_color.dart';
+import '../../../data/model/resident_profile_model.dart';
 import '../auth/login_screen.dart';
 import 'cubit/cu_dan_cubit.dart';
 import 'cubit/cu_dan_state.dart';
 import 'widgets/resident_profile_card.dart';
 import 'widgets/residence_contract_card.dart';
+import 'widgets/apartment_members_section.dart';
 import 'widgets/legal_documents_section.dart';
 import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
@@ -45,6 +47,135 @@ class CuDanScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  void _showEditProfileModal(BuildContext parentContext, ResidentProfileInfoModel info) {
+    final nameController = TextEditingController(text: info.fullName);
+    final phoneController = TextEditingController(text: info.phoneNumber);
+    final emailController = TextEditingController(text: info.email ?? '');
+    final cubit = parentContext.read<CuDanCubit>();
+
+    showModalBottomSheet(
+      context: parentContext,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (bottomSheetContext) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(bottomSheetContext).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Cập nhật thông tin cá nhân',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(bottomSheetContext),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                const SizedBox(height: 12),
+
+                // Full Name
+                const Text('Họ và tên:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: nameController,
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Phone Number
+                const Text('Số điện thoại:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Email
+                const Text('Hộp thư điện tử (Email):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Save Button
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    if (nameController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(bottomSheetContext).showSnackBar(
+                        const SnackBar(content: Text('Vui lòng nhập họ tên!')),
+                      );
+                      return;
+                    }
+
+                    Navigator.pop(bottomSheetContext);
+
+                    await cubit.updateProfile(
+                      residentId: info.id.isNotEmpty ? info.id : (residentId ?? 'Res1'),
+                      fullName: nameController.text.trim(),
+                      phoneNumber: phoneController.text.trim(),
+                      email: emailController.text.trim(),
+                    );
+
+                    if (parentContext.mounted) {
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
+                        const SnackBar(
+                          content: Text('Cập nhật thông tin cá nhân thành công!'),
+                          backgroundColor: AppColors.tertiary,
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.save_rounded, size: 18),
+                  label: const Text('LƯU CẬP NHẬT HỒ SƠ', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.secondary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -98,7 +229,7 @@ class CuDanScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
-                      // Section 1: Resident Personal Profile Card
+                      // Section 1: Resident Personal Profile Card with Edit Button
                       ResidentProfileCard(
                         name: info.fullName.isNotEmpty ? info.fullName : 'Vũ Quốc Khánh',
                         roleText: account?.roleName ?? 'Cư dân chính thức (Resident)',
@@ -119,10 +250,17 @@ class CuDanScreen extends StatelessWidget {
                         avatarUrl: (info.avatarUrl != null && info.avatarUrl!.isNotEmpty)
                             ? info.avatarUrl!
                             : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+                        onEditPressed: () {
+                          _showEditProfileModal(context, info);
+                        },
                       ),
                       const SizedBox(height: 16),
 
-                      // Section 2: Residence Contract Card
+                      // Section 2: Apartment Members Section (Thành viên cùng căn hộ)
+                      ApartmentMembersSection(members: profile.apartmentMembers),
+                      const SizedBox(height: 16),
+
+                      // Section 3: Residence Contract Card
                       ResidenceContractCard(
                         tenantRole: contract?.contractType ?? 'Cư dân chính thức (Owner)',
                         contractCode: contract?.historyId ?? 'HD-RB-0302-2024',
@@ -136,19 +274,19 @@ class CuDanScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
 
-                      // Section 3: Legal Documents Section
+                      // Section 4: Legal Documents Section
                       LegalDocumentsSection(documents: profile.documents),
                       const SizedBox(height: 16),
 
-                      // Section 4: Vehicles & Parking Section
+                      // Section 5: Vehicles & Parking Section
                       VehiclesParkingSection(vehicles: profile.vehicles),
                       const SizedBox(height: 16),
 
-                      // Section 5: Security & Database Authorization Info
+                      // Section 6: Security & Database Authorization Info
                       const SecurityAuthorizationCard(),
                       const SizedBox(height: 20),
 
-                      // Section 6: Red Logout Button
+                      // Section 7: Red Logout Button
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(

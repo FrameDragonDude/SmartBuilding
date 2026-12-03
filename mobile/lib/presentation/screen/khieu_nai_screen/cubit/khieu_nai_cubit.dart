@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../common/services/notification_service.dart';
 import '../../../../data/repo/complaint_repository.dart';
 import '../../../../domain/usecases/create_complaint_usecase.dart';
 import '../../../../domain/usecases/get_complaints_usecase.dart';
@@ -58,6 +59,11 @@ class KhieuNaiCubit extends Cubit<KhieuNaiState> {
       );
       if (success) {
         emit(const ComplaintCreatedSuccess("Tạo khiếu nại/phản hồi thành công!"));
+        await NotificationService().showNotificationPopup(
+          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          title: '[Phản hồi mới] $title',
+          body: 'BQL vừa tiếp nhận phản hồi sự cố của bạn. Nhấn để xem trạng thái chi tiết trong ứng dụng.',
+        );
         await fetchComplaints(residentId: residentId);
       }
     } catch (e) {

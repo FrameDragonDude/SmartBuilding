@@ -6,7 +6,27 @@ public class ResidentProfileDataDto
     public ApartmentContractInfoDto? ContractInfo { get; set; }
     public List<ResidentDocumentDto> Documents { get; set; } = new();
     public List<ResidentVehicleDto> Vehicles { get; set; } = new();
+    public List<ApartmentMemberDto> ApartmentMembers { get; set; } = new();
     public AccountInfoDto? AccountInfo { get; set; }
+}
+
+public class ApartmentMemberDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string Relationship { get; set; } = string.Empty;
+    public string PhoneNumber { get; set; } = string.Empty;
+    public string IdentityCardNumber { get; set; } = string.Empty;
+    public string VerificationStatus { get; set; } = "Đã xác minh CCCD";
+    public string? AvatarUrl { get; set; }
+}
+
+public class UpdateResidentProfileRequest
+{
+    public string FullName { get; set; } = string.Empty;
+    public string PhoneNumber { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string? AvatarUrl { get; set; }
 }
 
 public class ResidentProfileInfoDto

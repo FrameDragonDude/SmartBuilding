@@ -18,6 +18,23 @@ class ResidentRepository implements IResidentRepository {
   }
 
   @override
+  Future<bool> updateProfile({
+    required String residentId,
+    required String fullName,
+    required String phoneNumber,
+    String? email,
+    String? avatarUrl,
+  }) {
+    return remoteDataSource.updateProfile(
+      residentId: residentId,
+      fullName: fullName,
+      phoneNumber: phoneNumber,
+      email: email,
+      avatarUrl: avatarUrl,
+    );
+  }
+
+  @override
   Future<bool> registerVehicle({
     required String residentId,
     required String vehicleType,

@@ -3,6 +3,7 @@ class ResidentProfileDataModel {
   final ApartmentContractInfoModel? contractInfo;
   final List<ResidentDocumentModel> documents;
   final List<ResidentVehicleModel> vehicles;
+  final List<ApartmentMemberModel> apartmentMembers;
   final AccountInfoModel? accountInfo;
 
   ResidentProfileDataModel({
@@ -10,6 +11,7 @@ class ResidentProfileDataModel {
     this.contractInfo,
     this.documents = const [],
     this.vehicles = const [],
+    this.apartmentMembers = const [],
     this.accountInfo,
   });
 
@@ -29,9 +31,46 @@ class ResidentProfileDataModel {
               .map((v) => ResidentVehicleModel.fromJson(v))
               .toList()
           : [],
+      apartmentMembers: json['apartmentMembers'] != null
+          ? (json['apartmentMembers'] as List)
+              .map((m) => ApartmentMemberModel.fromJson(m))
+              .toList()
+          : [],
       accountInfo: json['accountInfo'] != null
           ? AccountInfoModel.fromJson(json['accountInfo'])
           : null,
+    );
+  }
+}
+
+class ApartmentMemberModel {
+  final String id;
+  final String fullName;
+  final String relationship;
+  final String phoneNumber;
+  final String identityCardNumber;
+  final String verificationStatus;
+  final String? avatarUrl;
+
+  ApartmentMemberModel({
+    required this.id,
+    required this.fullName,
+    required this.relationship,
+    required this.phoneNumber,
+    required this.identityCardNumber,
+    required this.verificationStatus,
+    this.avatarUrl,
+  });
+
+  factory ApartmentMemberModel.fromJson(Map<String, dynamic> json) {
+    return ApartmentMemberModel(
+      id: json['id'] ?? '',
+      fullName: json['fullName'] ?? '',
+      relationship: json['relationship'] ?? 'Thành viên gia đình',
+      phoneNumber: json['phoneNumber'] ?? '',
+      identityCardNumber: json['identityCardNumber'] ?? '',
+      verificationStatus: json['verificationStatus'] ?? 'Đã xác minh CCCD',
+      avatarUrl: json['avatarUrl'],
     );
   }
 }

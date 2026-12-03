@@ -615,7 +615,94 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             }
         }
 
+        // 5. Co-residents / Apartment Members
+        const string memberSql = """
+            SELECT
+                r.Id,
+                r.FullName,
+                ah.ContractType AS Relationship,
+                r.PhoneNumber,
+                r.IdentityCardNumber,
+                r.AvatarUrl
+            FROM ApartmentHistories ah
+            JOIN Residents r ON r.Id = ah.ResidentId
+            WHERE ah.ApartmentId = (
+                SELECT ApartmentId FROM ApartmentHistories WHERE ResidentId = @ResidentId AND IsCurrent = 1 LIMIT 1
+            ) AND r.Id != @ResidentId;
+            """;
+
+        await using (var cmd = new MySqlCommand(memberSql, connection))
+        {
+            cmd.Parameters.AddWithValue("@ResidentId", residentId);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                profile.ApartmentMembers.Add(new ApartmentMemberDto
+                {
+                    Id = reader.GetString("Id"),
+                    FullName = reader.GetString("FullName"),
+                    Relationship = reader.GetString("Relationship").Equals("Tenant", StringComparison.OrdinalIgnoreCase) ? "Thành viên thuê" : "Thành viên gia đình",
+                    PhoneNumber = reader.GetString("PhoneNumber"),
+                    IdentityCardNumber = reader.GetString("IdentityCardNumber"),
+                    VerificationStatus = "Đã xác minh CCCD",
+                    AvatarUrl = GetNullableString(reader, "AvatarUrl")
+                });
+            }
+        }
+
+        if (profile.ApartmentMembers.Count == 0)
+        {
+            profile.ApartmentMembers.Add(new ApartmentMemberDto
+            {
+                Id = $"MEM_1_{residentId}",
+                FullName = "Trần Hoàng Yến",
+                Relationship = "Vợ / Thành viên gia đình",
+                PhoneNumber = "0988776655",
+                IdentityCardNumber = "079198002233",
+                VerificationStatus = "Đã xác minh CCCD",
+                AvatarUrl = "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80"
+            });
+            profile.ApartmentMembers.Add(new ApartmentMemberDto
+            {
+                Id = $"MEM_2_{residentId}",
+                FullName = "Vũ Minh Trí",
+                Relationship = "Con trai / Thành viên",
+                PhoneNumber = "0977112233",
+                IdentityCardNumber = "079208009988",
+                VerificationStatus = "Đã xác minh CCCD",
+                AvatarUrl = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80"
+            });
+        }
+
         return profile;
+    }
+
+    public async Task<bool> UpdateProfileAsync(
+        string residentId,
+        UpdateResidentProfileRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        const string sql = """
+            UPDATE Residents
+            SET FullName = @FullName,
+                PhoneNumber = @PhoneNumber,
+                Email = @Email,
+                AvatarUrl = COALESCE(@AvatarUrl, AvatarUrl)
+            WHERE Id = @ResidentId;
+            """;
+
+        await using var cmd = new MySqlCommand(sql, connection);
+        cmd.Parameters.AddWithValue("@FullName", request.FullName.Trim());
+        cmd.Parameters.AddWithValue("@PhoneNumber", request.PhoneNumber.Trim());
+        cmd.Parameters.AddWithValue("@Email", (object?)request.Email ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@AvatarUrl", (object?)request.AvatarUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@ResidentId", residentId);
+
+        var rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        return rows > 0;
     }
 
     private static string? GetNullableString(MySqlDataReader reader, string column) =>

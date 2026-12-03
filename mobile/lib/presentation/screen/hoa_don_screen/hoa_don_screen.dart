@@ -9,6 +9,7 @@ import 'widgets/invoice_header_card.dart';
 import 'widgets/invoice_line_items_card.dart';
 import 'widgets/invoice_action_buttons.dart';
 import 'widgets/utility_reading_visual_content.dart';
+import 'widgets/bieu_phi_dich_vu_modal.dart';
 
 class HoaDonScreen extends StatelessWidget {
   final String? residentId;
@@ -200,6 +201,60 @@ class HoaDonScreen extends StatelessWidget {
                         onTabChanged: (index) {
                           context.read<InvoiceCubit>().changeTab(index);
                         },
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Banner Tra cứu Biểu phí Dịch vụ & Quy chế Tòa nhà (Mục 8 Đề tài)
+                      InkWell(
+                        onTap: () {
+                          showBieuPhiDichVuModal(context);
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.lightBlueContainer,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.policy_outlined, color: AppColors.secondary, size: 20),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Tra cứu Biểu phí & Quy chế Tòa nhà',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Biểu giá m² phí quản lý, EVN 6 bậc, nước, xe & mốc thời gian',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded, color: AppColors.secondary, size: 20),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 16),
 

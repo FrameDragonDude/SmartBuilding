@@ -13,10 +13,12 @@ import 'package:mobile/presentation/screen/khieu_nai_screen/khieu_nai_screen.dar
 import 'package:mobile/presentation/screen/thong_bao_screen/thong_bao_screen.dart';
 import 'package:mobile/presentation/screen/tien_ich_screen/tien_ich_screen.dart';
 
+import 'package:mobile/common/services/notification_service.dart';
 import 'configs/theme/app_color.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService().initialize();
   runApp(const MyApp());
 }
 
@@ -36,6 +38,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationService.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'Smart Building',
       scrollBehavior: AppScrollBehavior(),

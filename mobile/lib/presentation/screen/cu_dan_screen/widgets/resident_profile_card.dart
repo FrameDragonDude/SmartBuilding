@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../configs/theme/app_color.dart';
+import '../cubit/cu_dan_cubit.dart';
 
 class ResidentProfileCard extends StatefulWidget {
   final String name;
@@ -13,6 +15,7 @@ class ResidentProfileCard extends StatefulWidget {
   final String email;
   final String username;
   final String avatarUrl;
+  final VoidCallback? onEditPressed;
 
   const ResidentProfileCard({
     super.key,
@@ -28,6 +31,7 @@ class ResidentProfileCard extends StatefulWidget {
     this.username = 'nguyenvanan',
     this.avatarUrl =
         'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+    this.onEditPressed,
   });
 
   @override
@@ -58,6 +62,146 @@ class _ResidentProfileCardState extends State<ResidentProfileCard> {
     return '$prefix${'*' * maskedLen}$suffix';
   }
 
+  void _showEditProfileModal(BuildContext parentContext) {
+    final nameController = TextEditingController(text: widget.name);
+    final phoneController = TextEditingController(text: widget.phoneNumber);
+    final emailController = TextEditingController(text: widget.email);
+
+    showModalBottomSheet(
+      context: parentContext,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (bottomSheetContext) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(bottomSheetContext).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Cập nhật thông tin cá nhân',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(bottomSheetContext),
+                  ),
+                ],
+              ),
+              const Divider(),
+              const SizedBox(height: 12),
+
+              // Full Name TextField
+              const Text('Họ và tên cư dân:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: nameController,
+                decoration: InputDecoration(
+                  hintText: 'Nhập họ và tên...',
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Phone Number TextField
+              const Text('Số điện thoại liên hệ:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  hintText: 'Nhập số điện thoại...',
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Email TextField
+              const Text('Hộp thư điện tử (Email):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  hintText: 'Nhập email...',
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Save Changes Button
+              ElevatedButton.icon(
+                onPressed: () async {
+                  if (nameController.text.trim().isEmpty) {
+                    ScaffoldMessenger.of(parentContext).showSnackBar(
+                      const SnackBar(content: Text('Họ tên không được để trống!')),
+                    );
+                    return;
+                  }
+
+                  Navigator.pop(bottomSheetContext);
+
+                  try {
+                    await parentContext.read<CuDanCubit>().updateProfile(
+                      residentId: widget.residentId,
+                      fullName: nameController.text.trim(),
+                      phoneNumber: phoneController.text.trim(),
+                      email: emailController.text.trim(),
+                      avatarUrl: widget.avatarUrl,
+                    );
+                    if (parentContext.mounted) {
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
+                        const SnackBar(
+                          content: Text('Cập nhật thông tin cá nhân thành công!'),
+                          backgroundColor: AppColors.tertiary,
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (parentContext.mounted) {
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
+                        SnackBar(
+                          content: Text('Lỗi cập nhật: $e'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: const Text('LƯU THAY ĐỔI', style: TextStyle(fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -68,7 +212,7 @@ class _ResidentProfileCardState extends State<ResidentProfileCard> {
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -77,7 +221,7 @@ class _ResidentProfileCardState extends State<ResidentProfileCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Avatar + Name/Role + ID Pill + Privacy/Expand Controls
+          // Top Row: Avatar + Name/Role + ID Pill + Edit/Privacy/Expand Controls
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -149,10 +293,37 @@ class _ResidentProfileCardState extends State<ResidentProfileCard> {
                 ),
               ),
 
-              // Controls: Privacy Eye Button + ID Badge + Chevron Toggle
+              // Controls: Edit Button + Privacy Eye Button + ID Badge + Chevron Toggle
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  InkWell(
+                    onTap: widget.onEditPressed ?? () => _showEditProfileModal(context),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.lightBlueContainer,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 13, color: AppColors.secondary),
+                          SizedBox(width: 4),
+                          Text(
+                            'Sửa',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   IconButton(
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),

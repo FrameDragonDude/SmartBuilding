@@ -267,3 +267,4 @@ class InvoiceLineItemsCard extends StatelessWidget {
     );
   }
 }
+

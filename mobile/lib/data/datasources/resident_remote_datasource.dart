@@ -6,6 +6,14 @@ import '../url/api_urls.dart';
 abstract class IResidentRemoteDataSource {
   Future<ResidentProfileDataModel> getResidentProfile(String residentId);
 
+  Future<bool> updateProfile({
+    required String residentId,
+    required String fullName,
+    required String phoneNumber,
+    String? email,
+    String? avatarUrl,
+  });
+
   Future<bool> registerVehicle({
     required String residentId,
     required String vehicleType,
@@ -28,6 +36,33 @@ class ResidentRemoteDataSourceImpl implements IResidentRemoteDataSource {
       return ResidentProfileDataModel.fromJson(response.data);
     } catch (e) {
       throw Exception('Không thể tải thông tin cư dân: $e');
+    }
+  }
+
+  @override
+  Future<bool> updateProfile({
+    required String residentId,
+    required String fullName,
+    required String phoneNumber,
+    String? email,
+    String? avatarUrl,
+  }) async {
+    try {
+      final response = await apiClient.dio.put(
+        '/residents/$residentId/profile',
+        data: {
+          'fullName': fullName,
+          'phoneNumber': phoneNumber,
+          'email': email,
+          'avatarUrl': avatarUrl,
+        },
+      );
+      return response.statusCode == 200;
+    } on DioException catch (e) {
+      final msg = e.response?.data?['message'] ?? 'Cập nhật hồ sơ thất bại!';
+      throw Exception(msg);
+    } catch (e) {
+      throw Exception('Lỗi cập nhật hồ sơ: $e');
     }
   }
 

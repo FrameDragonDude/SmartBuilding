@@ -62,6 +62,18 @@ app.MapGet("/api/residents/{residentId}/profile", async (
     return profile is null ? Results.NotFound(new { message = $"Không tìm thấy hồ sơ cư dân {residentId}" }) : Results.Ok(profile);
 });
 
+app.MapPut("/api/residents/{residentId}/profile", async (
+    string residentId,
+    UpdateResidentProfileRequest request,
+    IResidentRepository repository,
+    CancellationToken token) =>
+{
+    var success = await repository.UpdateProfileAsync(residentId, request, token);
+    return success
+        ? Results.Ok(new { message = "Cập nhật thông tin cá nhân thành công!" })
+        : Results.NotFound(new { message = "Không tìm thấy hồ sơ cư dân." });
+});
+
 app.MapGet("/api/residents/{apartmentId}/detail", async (
     string apartmentId,
     IResidentRepository repository,
