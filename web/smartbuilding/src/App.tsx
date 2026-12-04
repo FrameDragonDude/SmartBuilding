@@ -12,7 +12,7 @@ import { ComplaintsPage } from './features/complaints/ComplaintsPage'
 import { AmenitiesPage } from './features/amenities/AmenitiesPage'
 import { RolesPage } from './features/roles/RolesPage'
 import { LoginPage } from './features/auth/LoginPage'
-import { getBuildings, type BuildingItem } from './data/api'
+import { getBuildings, getRolePermissions, getCustomPermissions, type BuildingItem, type CustomPermItem } from './data/api'
 
 const defaultBuildings: BuildingItem[] = [
   { id: 'B1', name: 'Tòa Ruby Suites', buildingCode: 'RUBY-01', totalFloors: 25, totalBasements: 2, address: '01 Mai Chí Thọ, Phường An Phú, TP. Thủ Đức', totalApartments: 14 },
@@ -47,8 +47,44 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false)
   const [createResidentTrigger, setCreateResidentTrigger] = useState(false)
   const [createParkingTrigger, setCreateParkingTrigger] = useState(false)
+  const [createRoleTrigger, setCreateRoleTrigger] = useState(false)
   const [buildings, setBuildings] = useState<BuildingItem[]>(defaultBuildings)
   const [selectedBuildingId, setSelectedBuildingId] = useState<string>('B1')
+  const [allowedModules, setAllowedModules] = useState<string[]>(navigation.map((n) => n.id))
+  const [customModules, setCustomModules] = useState<CustomPermItem[]>([])
+
+  const refreshPermissions = async (roleCode?: string) => {
+    const role = roleCode || currentUser?.role
+    if (!role) return
+    try {
+      const [res, customData] = await Promise.all([
+        getRolePermissions(role),
+        getCustomPermissions().catch(() => [])
+      ])
+      setCustomModules(customData)
+      if (res.allowedModules && res.allowedModules.length > 0) {
+        setAllowedModules(res.allowedModules)
+        return
+      }
+    } catch {
+      // fallback default role map if backend offline
+    }
+    const fallbackMap: Record<string, string[]> = {
+      SuperAdmin: navigation.map((n) => n.id),
+      BuildingManager: ['dashboard', 'residents', 'invoices', 'mep', 'parking', 'amenities', 'complaints', 'pricing'],
+      Accountant: ['dashboard', 'invoices', 'mep', 'pricing'],
+      Technician: ['dashboard', 'mep', 'complaints'],
+      SecurityChief: ['dashboard', 'residents', 'parking', 'complaints'],
+      FrontDesk: ['dashboard', 'residents', 'amenities', 'complaints']
+    }
+    setAllowedModules(fallbackMap[role] || ['dashboard'])
+  }
+
+  useEffect(() => {
+    if (currentUser?.role) {
+      refreshPermissions(currentUser.role)
+    }
+  }, [currentUser?.role])
 
   useEffect(() => {
     getBuildings()
@@ -72,7 +108,10 @@ export default function App() {
   }
 
   const selectedBuilding = buildings.find(b => b.id === selectedBuildingId) || buildings[0]
-  const module = navigation.find((item) => item.id === active) ?? navigation[0]
+  const customModuleMatch = customModules.find((cm) => cm.id === active)
+  const module =
+    navigation.find((item) => item.id === active) ??
+    (customModuleMatch ? { id: customModuleMatch.id, label: customModuleMatch.name, icon: 'tune', group: 'Quản trị' as const } : navigation[0])
 
   const selectModule = (id: string) => {
     setActive(id)
@@ -84,6 +123,8 @@ export default function App() {
       setCreateResidentTrigger(true)
     } else if (active === 'parking') {
       setCreateParkingTrigger(true)
+    } else if (active === 'roles') {
+      setCreateRoleTrigger(true)
     } else if (active === 'invoices') {
       alert('Vui lòng sử dụng tính năng "Tính HĐ Tháng Mới" trên thanh công cụ.')
     } else if (active === 'amenities') {
@@ -104,6 +145,8 @@ export default function App() {
         buildings={buildings}
         selectedBuildingId={selectedBuildingId}
         onSelectBuilding={setSelectedBuildingId}
+        allowedModules={allowedModules}
+        customModules={customModules}
       />
       <div className="page">
         <Topbar
@@ -137,13 +180,29 @@ export default function App() {
             </div>
             <div className="heading-actions">
               <button className="secondary-button">Tháng 09, 2026</button>
-              <button className="primary-button" onClick={handleGlobalCreate}>
-                Tạo mới
-              </button>
+              {(currentUser.role === 'SuperAdmin' || allowedModules.includes('action:create')) && (
+                <button className="primary-button" onClick={handleGlobalCreate}>
+                  Tạo mới
+                </button>
+              )}
             </div>
           </section>
 
-          {active === 'dashboard' ? (
+          {!allowedModules.includes(active) ? (
+            <div style={{ background: '#fff', border: '1px solid #fecaca', borderRadius: '12px', padding: '40px', textAlign: 'center', maxWidth: '520px', margin: '40px auto' }}>
+              <h2 style={{ color: '#dc2626', marginTop: 0 }}>403 — Không có quyền truy cập</h2>
+              <p style={{ color: '#475569', fontSize: '14px' }}>
+                Vai trò hiện tại (<strong>{currentUser.role}</strong>) chưa được cấp quyền truy cập phân hệ <strong>{module.label}</strong>.
+                Vui lòng liên hệ SuperAdmin để bật quyền trong Ma trận Phân quyền Động.
+              </p>
+              <button
+                className="primary-button"
+                onClick={() => setActive(allowedModules[0] || 'dashboard')}
+              >
+                Quay về trang được phép
+              </button>
+            </div>
+          ) : active === 'dashboard' ? (
             <Dashboard query={query} buildingId={selectedBuildingId} />
           ) : active === 'residents' ? (
             <ResidentsPage
@@ -171,7 +230,25 @@ export default function App() {
           ) : active === 'amenities' ? (
             <AmenitiesPage query={query} buildingId={selectedBuildingId} />
           ) : active === 'roles' ? (
-            <RolesPage query={query} />
+            <RolesPage
+              query={query}
+              actorAccountId={currentUser.accountId}
+              onPermissionsChanged={() => refreshPermissions(currentUser.role)}
+              triggerCreateModal={createRoleTrigger}
+              onResetTriggerCreate={() => setCreateRoleTrigger(false)}
+            />
+          ) : customModuleMatch ? (
+            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '28px', maxWidth: '720px' }}>
+              <h2 style={{ marginTop: 0, color: '#0f172a', fontSize: '18px' }}>{customModuleMatch.name}</h2>
+              <p style={{ color: '#475569', fontSize: '14px', lineHeight: 1.6 }}>
+                Phân hệ mở rộng được tạo động từ <strong>Ma trận Phân quyền RBAC</strong> (Mã quyền: <code>{customModuleMatch.id}</code>).
+                Vai trò <strong>{currentUser.role}</strong> hiện đã được cấp phép truy cập phân hệ này.
+              </p>
+              <div style={{ marginTop: '16px', padding: '14px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', color: '#334155' }}>
+                <strong>Trạng thái quyền thao tác của bạn:</strong>{' '}
+                {allowedModules.filter(m => m.startsWith('action:')).join(', ') || 'Chỉ xem'}
+              </div>
+            </div>
           ) : (
             <Dashboard query={query} buildingId={selectedBuildingId} />
           )}

@@ -3,47 +3,148 @@ import { Icon } from '../../components/Icon'
 import {
   getStaffAccounts,
   toggleAccountStatus,
+  createStaffAccount,
   getAuditTrails,
+  getRbacMatrix,
+  getRbacRoles,
+  createRbacRole,
+  getCustomPermissions,
+  createCustomPermission,
+  toggleRbacPermission,
   type StaffAccountItem,
-  type AuditTrailItem
+  type AuditTrailItem,
+  type RbacRoleItem
 } from '../../data/api'
 import '../../styles/roles.css'
 
 interface Props {
   query?: string
+  actorAccountId?: string
+  onPermissionsChanged?: () => void
+  triggerCreateModal?: boolean
+  onResetTriggerCreate?: () => void
 }
 
-// Initial default permission matrix
-const initialModules = [
-  { id: 'dashboard', name: 'Bảng điều khiển (Dashboard)', roles: { SuperAdmin: true, Manager: true, Accountant: true, Technician: true, Security: true, Receptionist: true } },
-  { id: 'residents', name: 'Căn hộ & Cư dân (Residents)', roles: { SuperAdmin: true, Manager: true, Accountant: false, Technician: false, Security: true, Receptionist: true } },
-  { id: 'invoices', name: 'Hóa đơn & Thu phí (Finance)', roles: { SuperAdmin: true, Manager: true, Accountant: true, Technician: false, Security: false, Receptionist: false } },
-  { id: 'mep', name: 'Kỹ thuật & Điện nước (MEP)', roles: { SuperAdmin: true, Manager: true, Accountant: true, Technician: true, Security: false, Receptionist: false } },
-  { id: 'parking', name: 'Xe & Bãi đỗ RFID (Parking)', roles: { SuperAdmin: true, Manager: true, Accountant: false, Technician: false, Security: true, Receptionist: false } },
-  { id: 'amenities', name: 'Tiện ích & Đặt lịch (Amenities)', roles: { SuperAdmin: true, Manager: true, Accountant: false, Technician: false, Security: false, Receptionist: true } },
-  { id: 'complaints', name: 'Phản ánh & Nghiệm thu (Complaints)', roles: { SuperAdmin: true, Manager: true, Accountant: false, Technician: true, Security: true, Receptionist: true } },
-  { id: 'pricing', name: 'Cấu hình biểu phí (Tariff)', roles: { SuperAdmin: true, Manager: true, Accountant: true, Technician: false, Security: false, Receptionist: false } },
-  { id: 'roles', name: 'Phân quyền & Kiểm toán (RBAC)', roles: { SuperAdmin: true, Manager: false, Accountant: false, Technician: false, Security: false, Receptionist: false } }
+const DEFAULT_ROLES: RbacRoleItem[] = [
+  { id: 'R1', roleCode: 'SuperAdmin', roleName: 'SuperAdmin', description: 'Quản trị viên cấp cao' },
+  { id: 'R2', roleCode: 'BuildingManager', roleName: 'Trưởng BQL', description: 'Trưởng Ban Quản Lý' },
+  { id: 'R3', roleCode: 'Accountant', roleName: 'Kế toán', description: 'Kế toán trưởng' },
+  { id: 'R4', roleCode: 'Technician', roleName: 'Kỹ thuật MEP', description: 'Kỹ sư vận hành' },
+  { id: 'R5', roleCode: 'SecurityChief', roleName: 'An ninh/Bãi xe', description: 'Đội trưởng An ninh' },
+  { id: 'R6', roleCode: 'FrontDesk', roleName: 'Lễ tân', description: 'Lễ tân tòa nhà' },
+  { id: 'R7', roleCode: 'SanitationLead', roleName: 'Vệ sinh', description: 'Giám sát vệ sinh' }
 ]
 
-export function RolesPage({ query = '' }: Props) {
+const MODULE_SHORT_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard',
+  residents: 'Cư dân',
+  invoices: 'Hóa đơn',
+  mep: 'Điện nước',
+  parking: 'Bãi xe',
+  amenities: 'Tiện ích',
+  complaints: 'Sự cố',
+  pricing: 'Biểu phí',
+  roles: 'RBAC & Audit'
+}
+
+const ACTION_SHORT_LABELS: Record<string, string> = {
+  'action:create': '+ Tạo',
+  'action:update': '✎ Sửa',
+  'action:delete': '✕ Xóa',
+  'action:approve': '✓ Duyệt'
+}
+
+// Initial default permission matrix (fallback if backend is offline)
+const initialModules: Array<{ id: string; name: string; isAction?: boolean; roles: Record<string, boolean> }> = [
+  { id: 'dashboard', name: 'Bảng điều khiển (Dashboard)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: true, SecurityChief: true, FrontDesk: true, SanitationLead: true } },
+  { id: 'residents', name: 'Căn hộ & Cư dân (Residents)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: false, Technician: false, SecurityChief: true, FrontDesk: true, SanitationLead: false } },
+  { id: 'invoices', name: 'Hóa đơn & Thu phí (Finance)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: false, SecurityChief: false, FrontDesk: false, SanitationLead: false } },
+  { id: 'mep', name: 'Kỹ thuật & Điện nước (MEP)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: true, SecurityChief: false, FrontDesk: false, SanitationLead: false } },
+  { id: 'parking', name: 'Xe & Bãi đỗ RFID (Parking)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: false, Technician: false, SecurityChief: true, FrontDesk: false, SanitationLead: false } },
+  { id: 'amenities', name: 'Tiện ích & Đặt lịch (Amenities)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: false, Technician: false, SecurityChief: false, FrontDesk: true, SanitationLead: false } },
+  { id: 'complaints', name: 'Phản ánh & Nghiệm thu (Complaints)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: false, Technician: true, SecurityChief: true, FrontDesk: true, SanitationLead: true } },
+  { id: 'pricing', name: 'Cấu hình biểu phí (Tariff)', roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: false, SecurityChief: false, FrontDesk: false, SanitationLead: false } },
+  { id: 'roles', name: 'Phân quyền & Kiểm toán (RBAC)', roles: { SuperAdmin: true, BuildingManager: false, Accountant: false, Technician: false, SecurityChief: false, FrontDesk: false, SanitationLead: false } },
+  { id: 'action:create', name: 'Quyền Tạo mới dữ liệu (Create)', isAction: true, roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: true, SecurityChief: true, FrontDesk: true, SanitationLead: false } },
+  { id: 'action:update', name: 'Quyền Chỉnh sửa dữ liệu (Update)', isAction: true, roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: true, SecurityChief: true, FrontDesk: true, SanitationLead: true } },
+  { id: 'action:delete', name: 'Quyền Xóa dữ liệu nhạy cảm (Delete)', isAction: true, roles: { SuperAdmin: true, BuildingManager: true, Accountant: false, Technician: false, SecurityChief: false, FrontDesk: false, SanitationLead: false } },
+  { id: 'action:approve', name: 'Quyền Phê duyệt / Chốt sổ (Approve)', isAction: true, roles: { SuperAdmin: true, BuildingManager: true, Accountant: true, Technician: false, SecurityChief: true, FrontDesk: false, SanitationLead: false } }
+]
+
+export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, triggerCreateModal, onResetTriggerCreate }: Props) {
   const [activeTab, setActiveTab] = useState<'accounts' | 'matrix' | 'audit'>('accounts')
   const [staffList, setStaffList] = useState<StaffAccountItem[]>([])
+  const [rolesList, setRolesList] = useState<RbacRoleItem[]>(DEFAULT_ROLES)
   const [auditList, setAuditList] = useState<AuditTrailItem[]>([])
   const [permMatrix, setPermMatrix] = useState(initialModules)
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditTrailItem | null>(null)
 
+  // Create Staff Modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [newUsername, setNewUsername] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newPassword, setNewPassword] = useState('123456')
+  const [newRoleCode, setNewRoleCode] = useState<string>('FrontDesk')
+  const [creating, setCreating] = useState(false)
+
+  // Create Role Modal state
+  const [isCreateRoleOpen, setIsCreateRoleOpen] = useState(false)
+  const [roleNameInput, setRoleNameInput] = useState('')
+  const [roleDescInput, setRoleDescInput] = useState('')
+  const [selectedStaffForRole, setSelectedStaffForRole] = useState<string[]>([])
+  const [selectedInitialPerms, setSelectedInitialPerms] = useState<string[]>(['dashboard', 'action:create', 'action:update'])
+  const [creatingRole, setCreatingRole] = useState(false)
+
+  // Create Custom Permission / Action Modal state
+  const [isCreatePermOpen, setIsCreatePermOpen] = useState(false)
+  const [permNameInput, setPermNameInput] = useState('')
+  const [permIsActionInput, setPermIsActionInput] = useState(true)
+  const [creatingPerm, setCreatingPerm] = useState(false)
+
+  useEffect(() => {
+    if (triggerCreateModal) {
+      setIsCreateOpen(true)
+      onResetTriggerCreate?.()
+    }
+  }, [triggerCreateModal, onResetTriggerCreate])
+
   const loadData = async () => {
     setLoading(true)
     try {
-      const [staffData, auditData] = await Promise.all([
+      const [staffData, auditData, matrixData, rolesData, customPermsData] = await Promise.all([
         getStaffAccounts(),
-        getAuditTrails()
+        getAuditTrails(),
+        getRbacMatrix().catch(() => null),
+        getRbacRoles().catch(() => null),
+        getCustomPermissions().catch(() => [])
       ])
       setStaffList(staffData)
       setAuditList(auditData)
+      if (rolesData && rolesData.length > 0) {
+        setRolesList(rolesData)
+      }
+      if (matrixData) {
+        const merged = initialModules.map(m => ({
+          ...m,
+          roles: {
+            ...m.roles,
+            ...(matrixData[m.id] || {})
+          }
+        }))
+        for (const cp of customPermsData) {
+          if (!merged.some(m => m.id === cp.id)) {
+            merged.push({
+              id: cp.id,
+              name: cp.isAction ? `Quyền ${cp.name}` : cp.name,
+              isAction: cp.isAction,
+              roles: matrixData[cp.id] || { SuperAdmin: true }
+            })
+          }
+        }
+        setPermMatrix(merged)
+      }
     } catch (err) {
       console.error('Error loading roles data:', err)
     } finally {
@@ -66,24 +167,138 @@ export function RolesPage({ query = '' }: Props) {
     }
   }
 
-  const handleToggleMatrixPerm = (moduleId: string, role: string) => {
+  const handleToggleMatrixPerm = async (moduleId: string, role: string) => {
+    const targetMod = permMatrix.find(m => m.id === moduleId)
+    const currentVal = targetMod ? Boolean((targetMod.roles as Record<string, boolean>)[role]) : false
+    const nextVal = !currentVal
+
     setPermMatrix(prev =>
       prev.map(m => {
         if (m.id === moduleId) {
-          const currentVal = (m.roles as any)[role]
           return {
             ...m,
             roles: {
               ...m.roles,
-              [role]: !currentVal
+              [role]: nextVal
             }
           }
         }
         return m
       })
     )
-    setFeedback(`Đã cập nhật quyền "${role}" cho phân hệ "${moduleId}" (In-memory Cache Invalidation kích hoạt tức thì).`)
-    setTimeout(() => setFeedback(null), 4000)
+
+    try {
+      await toggleRbacPermission(moduleId, role, nextVal, actorAccountId)
+      onPermissionsChanged?.()
+      const freshAudits = await getAuditTrails().catch(() => null)
+      if (freshAudits) setAuditList(freshAudits)
+      setFeedback(`Đã lưu quyền "${role}" cho phân hệ "${moduleId}" (${nextVal ? 'Cho phép' : 'Ẩn/Chặn'}). In-memory Cache Invalidation đã kích hoạt tức thì & ghi vào Audit Trail!`)
+    } catch {
+      setFeedback(`Đã cập nhật tạm thời quyền "${role}" cho phân hệ "${moduleId}".`)
+    }
+    setTimeout(() => setFeedback(null), 4500)
+  }
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCreating(true)
+    try {
+      const res = await createStaffAccount({
+        username: newUsername,
+        email: newEmail,
+        password: newPassword,
+        roleCode: newRoleCode,
+        actorAccountId
+      })
+      setIsCreateOpen(false)
+      setNewUsername('')
+      setNewEmail('')
+      setNewPassword('123456')
+      setFeedback(res.message)
+      await loadData()
+      onPermissionsChanged?.()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể tạo tài khoản')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleToggleStaffForRole = (accountId: string) => {
+    setSelectedStaffForRole(prev =>
+      prev.includes(accountId) ? prev.filter(id => id !== accountId) : [...prev, accountId]
+    )
+  }
+
+  const handleToggleInitialPerm = (permId: string) => {
+    setSelectedInitialPerms(prev =>
+      prev.includes(permId) ? prev.filter(id => id !== permId) : [...prev, permId]
+    )
+  }
+
+  const handleCreateRole = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCreatingRole(true)
+    try {
+      const res = await createRbacRole({
+        roleName: roleNameInput,
+        description: roleDescInput,
+        assignedAccountIds: selectedStaffForRole,
+        initialPermissions: selectedInitialPerms,
+        actorAccountId
+      })
+      setIsCreateRoleOpen(false)
+      setRoleNameInput('')
+      setRoleDescInput('')
+      setSelectedStaffForRole([])
+      setSelectedInitialPerms(['dashboard', 'action:create', 'action:update'])
+      setFeedback(res.message)
+      await loadData()
+      onPermissionsChanged?.()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể tạo vai trò mới')
+    } finally {
+      setCreatingRole(false)
+    }
+  }
+
+  const handleCreatePerm = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCreatingPerm(true)
+    try {
+      const res = await createCustomPermission({
+        permName: permNameInput,
+        isAction: permIsActionInput,
+        actorAccountId
+      })
+      setIsCreatePermOpen(false)
+      setPermNameInput('')
+      setPermIsActionInput(true)
+      setFeedback(res.message)
+      await loadData()
+      onPermissionsChanged?.()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể thêm quyền mới')
+    } finally {
+      setCreatingPerm(false)
+    }
+  }
+
+  const getRoleAllowedModuleLabels = (roleCode: string) => {
+    if (roleCode === 'SuperAdmin') return ['Toàn quyền (9/9)']
+    return permMatrix
+      .filter(m => !m.isAction && Boolean((m.roles as Record<string, boolean>)[roleCode]))
+      .map(m => MODULE_SHORT_LABELS[m.id] || m.id)
+  }
+
+  const getRoleAllowedActionLabels = (roleCode: string) => {
+    if (roleCode === 'SuperAdmin') return ['+ Tạo', '✎ Sửa', '✕ Xóa', '✓ Duyệt']
+    return permMatrix
+      .filter(m => m.isAction && Boolean((m.roles as Record<string, boolean>)[roleCode]))
+      .map(m => ACTION_SHORT_LABELS[m.id] || m.id)
   }
 
   const filteredStaff = staffList.filter(s =>
@@ -126,7 +341,7 @@ export function RolesPage({ query = '' }: Props) {
             <Icon name="verified_user" />
           </div>
           <div>
-            <div className="stat-value">6</div>
+            <div className="stat-value">{rolesList.length}</div>
             <div className="stat-label">Vai trò vận hành (RBAC)</div>
           </div>
         </article>
@@ -177,8 +392,28 @@ export function RolesPage({ query = '' }: Props) {
       ) : activeTab === 'accounts' ? (
         <div className="panel-card">
           <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>Danh sách tài khoản BQL & Nhân viên vận hành</h3>
-            <span style={{ fontSize: '12px', color: '#64748b' }}>Mã băm mật khẩu Bcrypt · Token JWT</span>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>Danh sách tài khoản BQL & Nhân viên vận hành</h3>
+              <span style={{ fontSize: '12px', color: '#64748b' }}>Mã băm mật khẩu Bcrypt · Token JWT · Hiển thị trực tiếp các phân hệ được cấp phép</span>
+            </div>
+            <button
+              onClick={() => setIsCreateOpen(true)}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                background: '#2563eb',
+                color: '#fff',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Icon name="person_add" /> Thêm nhân viên BQL
+            </button>
           </div>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
@@ -187,12 +422,16 @@ export function RolesPage({ query = '' }: Props) {
                 <th style={{ padding: '10px 14px' }}>Tên đăng nhập</th>
                 <th style={{ padding: '10px 14px' }}>Email làm việc</th>
                 <th style={{ padding: '10px 14px' }}>Vai trò RBAC</th>
+                <th style={{ padding: '10px 14px' }}>Quyền truy cập hiện tại</th>
                 <th style={{ padding: '10px 14px' }}>Trạng thái</th>
                 <th style={{ padding: '10px 14px', textAlign: 'right' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
-              {filteredStaff.map(s => (
+              {filteredStaff.map(s => {
+                const allowedLabels = getRoleAllowedModuleLabels(s.roleCode)
+                const allowedActions = getRoleAllowedActionLabels(s.roleCode)
+                return (
                 <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600, color: '#1e293b' }}>{s.id}</td>
                   <td style={{ padding: '10px 14px', fontWeight: 600, color: '#2563eb' }}>{s.username}</td>
@@ -201,6 +440,28 @@ export function RolesPage({ query = '' }: Props) {
                     <span className={`badge-role ${s.roleCode.toLowerCase()}`}>
                       {s.roleName}
                     </span>
+                  </td>
+                  <td style={{ padding: '10px 14px', maxWidth: '310px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '4px' }}>
+                      {allowedLabels.length === 0 ? (
+                        <span className="perm-pill none">Chưa cấp phân hệ</span>
+                      ) : (
+                        allowedLabels.map(lbl => (
+                          <span key={lbl} className={`perm-pill ${s.roleCode === 'SuperAdmin' ? 'all' : ''}`}>
+                            {lbl}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    {allowedActions.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                        {allowedActions.map(act => (
+                          <span key={act} style={{ padding: '1px 6px', borderRadius: '5px', background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', fontSize: '10px', fontWeight: 700 }}>
+                            {act}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: '10px 14px' }}>
                     <span style={{
@@ -235,46 +496,95 @@ export function RolesPage({ query = '' }: Props) {
                     </button>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
       ) : activeTab === 'matrix' ? (
-        <div className="panel-card">
-          <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
-            <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>Ma trận Phân quyền 2 chiều (Role-Permission Matrix Grid)</h3>
-            <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
-              SuperAdmin có thể bật/tắt trực tiếp quyền truy cập từng phân hệ bằng switch toggle mà không cần sửa code backend.
-            </p>
+        <div className="panel-card" style={{ overflowX: 'auto' }}>
+          <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>Ma trận Phân quyền 2 chiều (Role-Permission Matrix Grid)</h3>
+              <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
+                SuperAdmin có thể bật/tắt trực tiếp quyền truy cập từng phân hệ & quyền thao tác (Thêm, Sửa, Xóa, Duyệt) hoặc thêm vai trò mới.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => setIsCreatePermOpen(true)}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #d97706',
+                  background: '#fffbeb',
+                  color: '#b45309',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <Icon name="tune" /> Thêm quyền thao tác
+              </button>
+              <button
+                onClick={() => setIsCreateRoleOpen(true)}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#2563eb',
+                  color: '#fff',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <Icon name="add_circle" /> Thêm vai trò mới
+              </button>
+            </div>
           </div>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
               <tr style={{ background: '#f1f5f9', borderBottom: '1px solid #cbd5e1', textAlign: 'center', color: '#334155' }}>
-                <th style={{ padding: '12px 16px', textAlign: 'left' }}>Phân hệ chức năng</th>
-                <th style={{ padding: '12px 10px' }}>SuperAdmin</th>
-                <th style={{ padding: '12px 10px' }}>Trưởng BQL</th>
-                <th style={{ padding: '12px 10px' }}>Kế toán</th>
-                <th style={{ padding: '12px 10px' }}>Kỹ thuật MEP</th>
-                <th style={{ padding: '12px 10px' }}>An ninh/Bãi xe</th>
-                <th style={{ padding: '12px 10px' }}>Lễ tân</th>
+                <th style={{ padding: '12px 16px', textAlign: 'left', minWidth: '220px' }}>Phân hệ / Quyền thao tác</th>
+                {rolesList.map(r => (
+                  <th key={r.roleCode} style={{ padding: '12px 10px', minWidth: '90px' }} title={r.description}>
+                    {r.roleName}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {permMatrix.map(m => (
-                <tr key={m.id} style={{ borderBottom: '1px solid #f1f5f9', textAlign: 'center' }}>
-                  <td style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: '#1e293b' }}>
+              {permMatrix.map((m, idx) => (
+                <tr
+                  key={m.id}
+                  style={{
+                    borderBottom: idx === 8 ? '2px solid #cbd5e1' : '1px solid #f1f5f9',
+                    textAlign: 'center',
+                    background: m.isAction ? '#fafaf9' : '#ffffff'
+                  }}
+                >
+                  <td style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: m.isAction ? '#b45309' : '#1e293b' }}>
                     {m.name}
                   </td>
-                  {['SuperAdmin', 'Manager', 'Accountant', 'Technician', 'Security', 'Receptionist'].map(role => {
-                    const checked = (m.roles as any)[role]
+                  {rolesList.map(r => {
+                    const checked = Boolean((m.roles as Record<string, boolean>)[r.roleCode])
                     return (
-                      <td key={role} style={{ padding: '10px' }}>
+                      <td key={r.roleCode} style={{ padding: '10px' }}>
                         <label className="switch">
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={role === 'SuperAdmin'} // SuperAdmin always has full access
-                            onChange={() => handleToggleMatrixPerm(m.id, role)}
+                            disabled={r.roleCode === 'SuperAdmin'}
+                            onChange={() => handleToggleMatrixPerm(m.id, r.roleCode)}
                           />
                           <span className="slider" />
                         </label>
@@ -356,6 +666,242 @@ export function RolesPage({ query = '' }: Props) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Modal Tạo tài khoản nhân sự BQL */}
+      {isCreateOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '440px', maxWidth: '90%', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Tạo tài khoản nhân viên BQL mới</h3>
+              <button onClick={() => setIsCreateOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateStaff}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Tên đăng nhập:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ví dụ: ketoan.minh"
+                  value={newUsername}
+                  onChange={e => setNewUsername(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Email công việc:</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="Ví dụ: minh.ketoan@smartbuilding.vn"
+                  value={newEmail}
+                  onChange={e => setNewEmail(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Mật khẩu khởi tạo:</label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '18px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Vai trò phân quyền (RBAC):</label>
+                <select
+                  value={newRoleCode}
+                  onChange={e => setNewRoleCode(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}
+                >
+                  {rolesList
+                    .filter(r => r.roleCode !== 'SuperAdmin')
+                    .map(r => (
+                      <option key={r.roleCode} value={r.roleCode}>
+                        {r.roleName} ({r.roleCode})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
+                >
+                  {creating ? 'Đang lưu...' : 'Tạo tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thêm vai trò mới */}
+      {isCreateRoleOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '440px', maxWidth: '90%', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Thêm Vai trò / Nhóm quyền mới</h3>
+              <button onClick={() => setIsCreateRoleOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateRole}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Tên vai trò / quyền:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ví dụ: Thu tiền hoặc Nhân viên Thu ngân"
+                  value={roleNameInput}
+                  onChange={e => setRoleNameInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Mô tả nhiệm vụ:</label>
+                <input
+                  type="text"
+                  placeholder="Ví dụ: Hỗ trợ thu tiền mặt và đối soát hóa đơn"
+                  value={roleDescInput}
+                  onChange={e => setRoleDescInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: '#334155' }}>
+                  Quyền thao tác & Phân hệ được phép:
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '8px 10px', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#fffbeb', marginBottom: '8px' }}>
+                  {permMatrix.filter(m => m.isAction).map(act => (
+                    <label key={act.id} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, color: '#92400e', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedInitialPerms.includes(act.id)}
+                        onChange={() => handleToggleInitialPerm(act.id)}
+                      />
+                      {ACTION_SHORT_LABELS[act.id] || act.name}
+                    </label>
+                  ))}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', padding: '8px 10px', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
+                  {permMatrix.filter(m => !m.isAction).map(mod => (
+                    <label key={mod.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#1e293b', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedInitialPerms.includes(mod.id)}
+                        onChange={() => handleToggleInitialPerm(mod.id)}
+                      />
+                      {MODULE_SHORT_LABELS[mod.id] || mod.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div style={{ marginBottom: '18px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: '#334155' }}>
+                  Áp dụng / Bấm chọn cho nhân viên (tùy chọn):
+                </label>
+                <div style={{ maxHeight: '150px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {staffList.filter(s => s.roleCode !== 'SuperAdmin').map(s => (
+                    <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#1e293b', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedStaffForRole.includes(s.id)}
+                        onChange={() => handleToggleStaffForRole(s.id)}
+                      />
+                      <span style={{ fontWeight: 600, color: '#2563eb' }}>{s.username}</span>
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>({s.roleName})</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateRoleOpen(false)}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingRole}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
+                >
+                  {creatingRole ? 'Đang tạo...' : 'Thêm vào Ma trận'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thêm quyền thao tác mới */}
+      {isCreatePermOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '420px', maxWidth: '90%', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Thêm Quyền thao tác mới</h3>
+              <button onClick={() => setIsCreatePermOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePerm}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#334155' }}>Tên quyền thao tác:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ví dụ: Xuất báo cáo Excel hoặc Miễn giảm phạt nợ"
+                  value={permNameInput}
+                  onChange={e => setPermNameInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '18px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: '#334155' }}>Nhóm hiển thị trên Ma trận:</label>
+                <div style={{ display: 'flex', gap: '16px', fontSize: '13px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input type="radio" checked={permIsActionInput} onChange={() => setPermIsActionInput(true)} />
+                    Quyền thao tác nghiệp vụ
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input type="radio" checked={!permIsActionInput} onChange={() => setPermIsActionInput(false)} />
+                    Quyền truy cập phân hệ
+                  </label>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsCreatePermOpen(false)}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingPerm}
+                  style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
+                >
+                  {creatingPerm ? 'Đang thêm...' : 'Thêm vào Ma trận'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

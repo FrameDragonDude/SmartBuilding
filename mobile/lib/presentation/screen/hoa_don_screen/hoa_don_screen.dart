@@ -380,7 +380,7 @@ class HoaDonScreen extends StatelessWidget {
 
                       if (state.activeTab == 0) ...[
                         // TAB 0: HÓA ĐƠN THÁNG
-                        if (summary.invoices.length > 1) ...[
+                        if (summary.invoices.isNotEmpty) ...[
                           SizedBox(
                             height: 38,
                             child: ListView.builder(
@@ -447,6 +447,27 @@ class HoaDonScreen extends StatelessWidget {
                         // TAB 2: LỊCH SỬ THANH TOÁN & HÓA ĐƠN
                         _buildHistoryView(context, detail, summary),
                       ],
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            if (state is InvoiceError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
+                      const SizedBox(height: 12),
+                      Text(state.message, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () => context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1'),
+                        child: const Text('Thử lại'),
+                      ),
                     ],
                   ),
                 ),

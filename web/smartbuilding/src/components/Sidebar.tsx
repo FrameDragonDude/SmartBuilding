@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { navigation } from '../data/navigation'
 import { Icon } from './Icon'
-import { type BuildingItem } from '../data/api'
+import { type BuildingItem, type CustomPermItem } from '../data/api'
 
 type Props = {
   active: string
@@ -11,6 +11,8 @@ type Props = {
   buildings: BuildingItem[]
   selectedBuildingId: string
   onSelectBuilding: (buildingId: string) => void
+  allowedModules?: string[]
+  customModules?: CustomPermItem[]
 }
 
 export function Sidebar({
@@ -20,7 +22,9 @@ export function Sidebar({
   onClose,
   buildings,
   selectedBuildingId,
-  onSelectBuilding
+  onSelectBuilding,
+  allowedModules,
+  customModules = []
 }: Props) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -164,12 +168,21 @@ export function Sidebar({
         </div>
 
         <nav>
-          {(['Vận hành', 'Quản trị'] as const).map((group) => (
-            <section key={group}>
-              <p>{group}</p>
-              {navigation
-                .filter((item) => item.group === group)
-                .map((item) => (
+          {(['Vận hành', 'Quản trị'] as const).map((group) => {
+            const visibleItems = navigation.filter(
+              (item) => item.group === group && (!allowedModules || allowedModules.includes(item.id))
+            )
+            const extraCustom =
+              group === 'Quản trị'
+                ? customModules.filter(
+                    (cm) => !cm.isAction && (!allowedModules || allowedModules.includes(cm.id))
+                  )
+                : []
+            if (visibleItems.length === 0 && extraCustom.length === 0) return null
+            return (
+              <section key={group}>
+                <p>{group}</p>
+                {visibleItems.map((item) => (
                   <button
                     key={item.id}
                     className={active === item.id ? 'active' : ''}
@@ -179,8 +192,19 @@ export function Sidebar({
                     <span>{item.label}</span>
                   </button>
                 ))}
-            </section>
-          ))}
+                {extraCustom.map((cm) => (
+                  <button
+                    key={cm.id}
+                    className={active === cm.id ? 'active' : ''}
+                    onClick={() => onSelect(cm.id)}
+                  >
+                    <Icon name="tune" />
+                    <span>{cm.name}</span>
+                  </button>
+                ))}
+              </section>
+            )
+          })}
         </nav>
 
         <div className="support">

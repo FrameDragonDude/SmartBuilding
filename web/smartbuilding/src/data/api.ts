@@ -925,6 +925,8 @@ export async function loginStaff(usernameOrEmail: string, password: string): Pro
   username: string
   fullName: string
   email: string
+  roleCode?: string
+  roleName?: string
   role?: string
   message: string
 }> {
@@ -935,6 +937,139 @@ export async function loginStaff(usernameOrEmail: string, password: string): Pro
   })
   const json = await res.json()
   if (!res.ok) throw new Error(json.message || 'Đăng nhập không thành công')
+  return json
+}
+
+// ==========================================
+// PHÂN QUYỀN ĐỘNG (DYNAMIC RBAC)
+// ==========================================
+
+export type RbacMatrixMap = Record<string, Record<string, boolean>>
+
+export type RbacRoleItem = {
+  id: string
+  roleCode: string
+  roleName: string
+  description: string
+}
+
+export async function getRbacRoles(): Promise<RbacRoleItem[]> {
+  const res = await fetch(`${apiUrl}/rbac/roles`)
+  if (!res.ok) throw new Error('Không thể tải danh sách vai trò')
+  return res.json()
+}
+
+async function parseJsonSafe(res: Response) {
+  const text = await res.text()
+  if (!text) return {}
+  try {
+    return JSON.parse(text)
+  } catch {
+    return { message: text }
+  }
+}
+
+export async function createRbacRole(payload: {
+  roleName: string
+  description?: string
+  assignedAccountIds?: string[]
+  initialPermissions?: string[]
+  actorAccountId?: string
+}): Promise<{ id: string; roleCode: string; roleName: string; message: string }> {
+  const res = await fetch(`${apiUrl}/rbac/roles`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('Backend chưa nạp API mới. Vui lòng tắt rồi chạy lại Backend (dotnet run)!')
+    }
+    throw new Error(json.message || 'Không thể tạo vai trò mới')
+  }
+  return json
+}
+
+export type CustomPermItem = {
+  id: string
+  name: string
+  isAction: boolean
+}
+
+export async function getCustomPermissions(): Promise<CustomPermItem[]> {
+  const res = await fetch(`${apiUrl}/rbac/actions`)
+  if (!res.ok) return []
+  return res.json()
+}
+
+export async function createCustomPermission(payload: {
+  permName: string
+  isAction?: boolean
+  actorAccountId?: string
+}): Promise<{ id: string; name: string; isAction: boolean; message: string }> {
+  const res = await fetch(`${apiUrl}/rbac/actions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('Backend chưa nạp API mới. Vui lòng tắt rồi chạy lại Backend (dotnet run)!')
+    }
+    throw new Error(json.message || 'Không thể thêm quyền mới')
+  }
+  return json
+}
+
+export async function getRbacMatrix(): Promise<RbacMatrixMap> {
+  const res = await fetch(`${apiUrl}/rbac/matrix`)
+  if (!res.ok) throw new Error('Không thể tải ma trận phân quyền')
+  return res.json()
+}
+
+export async function getRolePermissions(roleCode: string): Promise<{ roleCode: string; allowedModules: string[] }> {
+  const res = await fetch(`${apiUrl}/rbac/permissions?role=${encodeURIComponent(roleCode)}`)
+  if (!res.ok) throw new Error('Không thể tải quyền của vai trò')
+  return res.json()
+}
+
+export async function createStaffAccount(payload: {
+  username: string
+  email: string
+  password: string
+  roleCode: string
+  actorAccountId?: string
+}): Promise<{ accountId: string; message: string }> {
+  const res = await fetch(`${apiUrl}/accounts/staff`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('Backend chưa nạp API mới. Vui lòng tắt rồi chạy lại Backend (dotnet run)!')
+    }
+    throw new Error(json.message || 'Không thể tạo tài khoản')
+  }
+  return json
+}
+
+export async function toggleRbacPermission(
+  moduleId: string,
+  roleCode: string,
+  allowed: boolean,
+  actorAccountId?: string
+): Promise<{ message: string; moduleId: string; roleCode: string; allowed: boolean }> {
+  const res = await fetch(`${apiUrl}/rbac/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ moduleId, roleCode, allowed, actorAccountId })
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) throw new Error(json.message || 'Không thể cập nhật quyền')
   return json
 }
 

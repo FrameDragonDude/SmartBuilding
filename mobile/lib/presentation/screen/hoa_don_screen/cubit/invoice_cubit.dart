@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../data/repo/invoice_repository.dart';
 import '../../../../domain/usecases/get_invoice_detail_usecase.dart';
@@ -19,11 +20,56 @@ class InvoiceCubit extends Cubit<InvoiceState> {
         submitPaymentUseCase = submitPaymentUseCase ?? SubmitPaymentUseCase(InvoiceRepository()),
         super(InvoiceInitial());
 
+  String _currentResidentId = 'Res1';
+  Timer? _autoRefreshTimer;
+
+  void _ensureAutoRefresh() {
+    _autoRefreshTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      silentRefresh();
+    });
+  }
+
+  Future<void> silentRefresh() async {
+    if (state is! InvoiceLoaded) return;
+    final current = state as InvoiceLoaded;
+    try {
+      final summary = await getResidentInvoicesUseCase.execute(
+        residentId: _currentResidentId,
+      );
+      final prevFirstId = current.summary.invoices.isNotEmpty ? current.summary.invoices.first.id : null;
+      final newFirstId = summary.invoices.isNotEmpty ? summary.invoices.first.id : null;
+      final changed = summary.invoices.length != current.summary.invoices.length ||
+          summary.totalUnpaidAmount != current.summary.totalUnpaidAmount ||
+          prevFirstId != newFirstId ||
+          (summary.invoices.isNotEmpty &&
+              current.summary.invoices.isNotEmpty &&
+              summary.invoices.first.status != current.summary.invoices.first.status);
+
+      if (changed && !isClosed) {
+        final targetId = current.selectedDetail?.id ?? newFirstId;
+        final detail = targetId != null ? await getInvoiceDetailUseCase.execute(targetId) : null;
+        if (!isClosed) {
+          emit(current.copyWith(summary: summary, selectedDetail: detail ?? current.selectedDetail));
+        }
+      }
+    } catch (_) {
+      // Ignore silent background polling errors
+    }
+  }
+
+  @override
+  Future<void> close() {
+    _autoRefreshTimer?.cancel();
+    return super.close();
+  }
+
   Future<void> fetchInvoices({
     String residentId = 'Res1',
     String? status,
     int? year,
   }) async {
+    _currentResidentId = residentId;
+    _ensureAutoRefresh();
     emit(InvoiceLoading());
     try {
       final summary = await getResidentInvoicesUseCase.execute(
@@ -76,10 +122,11 @@ class InvoiceCubit extends Cubit<InvoiceState> {
       );
       if (success) {
         emit(const InvoicePaymentSuccess("Thanh toán hóa đơn thành công!"));
-        await fetchInvoices();
+        await fetchInvoices(residentId: _currentResidentId);
       }
     } catch (e) {
       emit(InvoiceError(e.toString().replaceAll('Exception: ', '')));
+      await fetchInvoices(residentId: _currentResidentId);
     }
   }
 }

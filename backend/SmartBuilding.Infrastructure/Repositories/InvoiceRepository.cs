@@ -380,9 +380,97 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 var invoiceCode = $"INV-{year:0000}{month:00}-{aptNumber}";
                 var dueDate = new DateTime(year, month, 15).AddMonths(1);
                 var mgmtFee = Math.Round(area * 18000m, 2);
-                var electFee = 450000m;
-                var waterFee = 160000m;
-                var total = mgmtFee + electFee + waterFee;
+
+                // 1. Lấy chỉ số điện thực tế của căn hộ (nếu chưa chốt kỳ này thì lấy kỳ gần nhất hoặc ước lượng theo diện tích)
+                decimal electKwh = 0m;
+                decimal electFee = 0m;
+                const string elecSql = """
+                    SELECT uu.Consumption, uu.CalculatedAmount
+                    FROM UtilityUsages uu
+                    JOIN UtilityMeters um ON um.Id = uu.MeterId
+                    WHERE um.ApartmentId = @AptId AND um.MeterType = 'Electricity'
+                    ORDER BY (uu.BillingYear = @Year AND uu.BillingMonth = @Month) DESC, uu.BillingYear DESC, uu.BillingMonth DESC
+                    LIMIT 1;
+                    """;
+                await using (var eCmd = new MySqlCommand(elecSql, connection, tx))
+                {
+                    eCmd.Parameters.AddWithValue("@AptId", aptId);
+                    eCmd.Parameters.AddWithValue("@Month", month);
+                    eCmd.Parameters.AddWithValue("@Year", year);
+                    await using var er = await eCmd.ExecuteReaderAsync(cancellationToken);
+                    if (await er.ReadAsync(cancellationToken))
+                    {
+                        electKwh = er.GetDecimal("Consumption");
+                        electFee = er.GetDecimal("CalculatedAmount");
+                    }
+                }
+                if (electKwh <= 0)
+                {
+                    electKwh = Math.Round(area * 2.2m, 0);
+                }
+                if (electFee <= 0)
+                {
+                    electFee = CalculateTieredElectricity(electKwh);
+                }
+
+                // 2. Lấy chỉ số nước thực tế của căn hộ
+                decimal waterM3 = 0m;
+                decimal waterFee = 0m;
+                const string waterSql = """
+                    SELECT uu.Consumption, uu.CalculatedAmount
+                    FROM UtilityUsages uu
+                    JOIN UtilityMeters um ON um.Id = uu.MeterId
+                    WHERE um.ApartmentId = @AptId AND um.MeterType = 'Water'
+                    ORDER BY (uu.BillingYear = @Year AND uu.BillingMonth = @Month) DESC, uu.BillingYear DESC, uu.BillingMonth DESC
+                    LIMIT 1;
+                    """;
+                await using (var wCmd = new MySqlCommand(waterSql, connection, tx))
+                {
+                    wCmd.Parameters.AddWithValue("@AptId", aptId);
+                    wCmd.Parameters.AddWithValue("@Month", month);
+                    wCmd.Parameters.AddWithValue("@Year", year);
+                    await using var wr = await wCmd.ExecuteReaderAsync(cancellationToken);
+                    if (await wr.ReadAsync(cancellationToken))
+                    {
+                        waterM3 = wr.GetDecimal("Consumption");
+                        waterFee = wr.GetDecimal("CalculatedAmount");
+                    }
+                }
+                if (waterM3 <= 0)
+                {
+                    waterM3 = Math.Max(4m, Math.Round(area * 0.16m, 0));
+                }
+                if (waterFee <= 0)
+                {
+                    waterFee = Math.Round(waterM3 * 12500m, 2);
+                }
+
+                // 3. Lấy phí gửi xe thực tế theo các phương tiện đang hoạt động của căn hộ
+                decimal parkingFee = 0m;
+                int vehicleCount = 0;
+                const string parkSql = """
+                    SELECT VehicleType FROM Vehicles
+                    WHERE ApartmentId = @AptId AND IsActive = 1;
+                    """;
+                await using (var pCmd = new MySqlCommand(parkSql, connection, tx))
+                {
+                    pCmd.Parameters.AddWithValue("@AptId", aptId);
+                    await using var pr = await pCmd.ExecuteReaderAsync(cancellationToken);
+                    while (await pr.ReadAsync(cancellationToken))
+                    {
+                        vehicleCount++;
+                        var vType = pr.GetString("VehicleType");
+                        parkingFee += vType switch
+                        {
+                            "Car" => 1200000m,
+                            "Motorbike" => 150000m,
+                            "ElectricBicycle" => 80000m,
+                            _ => 100000m
+                        };
+                    }
+                }
+
+                var total = mgmtFee + electFee + waterFee + parkingFee;
 
                 const string insertInvSql = """
                     INSERT INTO MonthlyInvoices (Id, ApartmentId, InvoiceCode, BillingMonth, BillingYear, TotalAmount, PaidAmount, DueDate, Status, CreatedAt)
@@ -405,17 +493,35 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                     INSERT INTO InvoiceDetails (Id, InvoiceId, ItemType, Description, Quantity, UnitPrice, LineTotal)
                     VALUES 
                         (UUID(), @InvoiceId, 'ManagementFee', 'Phí quản lý căn hộ', @Area, 18000, @MgmtFee),
-                        (UUID(), @InvoiceId, 'Electricity', 'Điện sinh hoạt tạm tính', 1, @ElectFee, @ElectFee),
-                        (UUID(), @InvoiceId, 'Water', 'Nước sinh hoạt tạm tính', 1, @WaterFee, @WaterFee);
+                        (UUID(), @InvoiceId, 'Electricity', 'Điện sinh hoạt (6 bậc EVN)', @ElectKwh, @ElectUnit, @ElectFee),
+                        (UUID(), @InvoiceId, 'Water', 'Nước sinh hoạt & BVMT', @WaterM3, @WaterUnit, @WaterFee);
                     """;
                 await using (var detailCmd = new MySqlCommand(detailSql, connection, tx))
                 {
                     detailCmd.Parameters.AddWithValue("@InvoiceId", invoiceId);
                     detailCmd.Parameters.AddWithValue("@Area", area);
                     detailCmd.Parameters.AddWithValue("@MgmtFee", mgmtFee);
+                    detailCmd.Parameters.AddWithValue("@ElectKwh", electKwh);
+                    detailCmd.Parameters.AddWithValue("@ElectUnit", electKwh > 0 ? Math.Round(electFee / electKwh, 2) : 0m);
                     detailCmd.Parameters.AddWithValue("@ElectFee", electFee);
+                    detailCmd.Parameters.AddWithValue("@WaterM3", waterM3);
+                    detailCmd.Parameters.AddWithValue("@WaterUnit", waterM3 > 0 ? Math.Round(waterFee / waterM3, 2) : 0m);
                     detailCmd.Parameters.AddWithValue("@WaterFee", waterFee);
                     await detailCmd.ExecuteNonQueryAsync(cancellationToken);
+                }
+
+                if (parkingFee > 0)
+                {
+                    const string parkDetailSql = """
+                        INSERT INTO InvoiceDetails (Id, InvoiceId, ItemType, Description, Quantity, UnitPrice, LineTotal)
+                        VALUES (UUID(), @InvoiceId, 'ParkingFee', 'Phí trông giữ phương tiện tháng', @VehCount, @VehUnit, @ParkingFee);
+                        """;
+                    await using var pdCmd = new MySqlCommand(parkDetailSql, connection, tx);
+                    pdCmd.Parameters.AddWithValue("@InvoiceId", invoiceId);
+                    pdCmd.Parameters.AddWithValue("@VehCount", vehicleCount);
+                    pdCmd.Parameters.AddWithValue("@VehUnit", Math.Round(parkingFee / vehicleCount, 2));
+                    pdCmd.Parameters.AddWithValue("@ParkingFee", parkingFee);
+                    await pdCmd.ExecuteNonQueryAsync(cancellationToken);
                 }
 
                 count++;
@@ -726,8 +832,15 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 }
             }
 
+            var normalizedMethod = request.PaymentMethod?.Trim() switch
+            {
+                "VietQR" => "BankTransfer",
+                "VNPay" or "BankTransfer" or "Cash" or "MoMo" => request.PaymentMethod.Trim(),
+                _ => "BankTransfer"
+            };
+
             var paymentId = "Pay-" + Guid.NewGuid().ToString("N")[..8];
-            var txnCode = $"TXN_{request.PaymentMethod.ToUpper()}_{DateTime.Now:yyyyMMdd}_{Guid.NewGuid().ToString("N")[..4]}";
+            var txnCode = $"TXN_{normalizedMethod.ToUpper()}_{DateTime.Now:yyyyMMdd}_{Guid.NewGuid().ToString("N")[..4]}";
             var newPaidAmount = currentPaid + request.Amount;
             var newStatus = newPaidAmount >= totalAmount ? "Paid" : "PartiallyPaid";
 
@@ -741,7 +854,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 payCmd.Parameters.AddWithValue("@Id", paymentId);
                 payCmd.Parameters.AddWithValue("@InvoiceId", invoiceId);
                 payCmd.Parameters.AddWithValue("@TxnCode", txnCode);
-                payCmd.Parameters.AddWithValue("@Method", request.PaymentMethod);
+                payCmd.Parameters.AddWithValue("@Method", normalizedMethod);
                 payCmd.Parameters.AddWithValue("@Amount", request.Amount);
                 payCmd.Parameters.AddWithValue("@ProofUrl", (object?)request.ProofReceiptUrl ?? DBNull.Value);
                 payCmd.Parameters.AddWithValue("@Note", (object?)request.PayerNote ?? DBNull.Value);
@@ -770,6 +883,21 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
             await tx.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    private static decimal CalculateTieredElectricity(decimal consumption)
+    {
+        decimal total = 0m;
+        decimal remaining = consumption;
+        decimal[] limits = [50m, 50m, 100m, 100m, 100m, decimal.MaxValue];
+        decimal[] rates = [1806m, 1866m, 2167m, 2729m, 3050m, 3151m];
+        for (int i = 0; i < limits.Length && remaining > 0; i++)
+        {
+            var take = Math.Min(remaining, limits[i]);
+            total += take * rates[i];
+            remaining -= take;
+        }
+        return Math.Round(total * 1.1m, 2); // VAT 10%
     }
 
     private static string? GetNullableString(MySqlDataReader reader, string column) =>

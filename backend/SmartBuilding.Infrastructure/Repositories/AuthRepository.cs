@@ -26,9 +26,13 @@ public class AuthRepository : IAuthRepository
                 a.Username,
                 a.Email,
                 a.PasswordHash,
-                IFNULL(r.FullName, a.Username) AS FullName
+                IFNULL(r.FullName, a.Username) AS FullName,
+                IFNULL(ro.RoleCode, IF(a.ResidentId IS NOT NULL, 'Resident', 'BuildingManager')) AS RoleCode,
+                IFNULL(ro.RoleName, IF(a.ResidentId IS NOT NULL, 'Cư dân', 'Nhân viên BQL')) AS RoleName
             FROM Accounts a
             LEFT JOIN Residents r ON r.Id = a.ResidentId
+            LEFT JOIN UserRoles ur ON ur.AccountId = a.Id
+            LEFT JOIN Roles ro ON ro.Id = ur.RoleId
             WHERE (a.Username = @input OR a.Email = @input) AND a.IsActive = 1
             LIMIT 1;
             """;
@@ -50,6 +54,8 @@ public class AuthRepository : IAuthRepository
                     Username = reader.GetString("Username"),
                     Email = reader.GetString("Email"),
                     FullName = reader.GetString("FullName"),
+                    RoleCode = reader.GetString("RoleCode"),
+                    RoleName = reader.GetString("RoleName"),
                     Message = "Đăng nhập thành công!"
                 };
             }

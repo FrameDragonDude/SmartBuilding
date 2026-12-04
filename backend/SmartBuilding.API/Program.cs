@@ -803,6 +803,67 @@ app.MapGet("/api/accounts/staff", async (
     return Results.Ok(list);
 });
 
+app.MapPost("/api/accounts/staff", async (
+    CreateStaffAccountRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập đầy đủ Tên đăng nhập, Email và Mật khẩu." });
+    }
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var accId = $"Acc-{Guid.NewGuid().ToString("N")[..6]}";
+    var passwordHash = BCrypt.Net.BCrypt.HashPassword(req.Password.Trim());
+
+    const string insertAccSql = """
+        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive)
+        VALUES (@id, NULL, @username, @hash, @email, 1);
+        """;
+
+    await using (var cmd = new MySqlConnector.MySqlCommand(insertAccSql, connection))
+    {
+        cmd.Parameters.AddWithValue("@id", accId);
+        cmd.Parameters.AddWithValue("@username", req.Username.Trim());
+        cmd.Parameters.AddWithValue("@hash", passwordHash);
+        cmd.Parameters.AddWithValue("@email", req.Email.Trim());
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+
+    const string assignRoleSql = """
+        INSERT INTO UserRoles (AccountId, RoleId)
+        SELECT @accId, Id FROM Roles WHERE RoleCode = @roleCode LIMIT 1;
+        """;
+
+    await using (var roleCmd = new MySqlConnector.MySqlCommand(assignRoleSql, connection))
+    {
+        roleCmd.Parameters.AddWithValue("@accId", accId);
+        roleCmd.Parameters.AddWithValue("@roleCode", string.IsNullOrWhiteSpace(req.RoleCode) ? "FrontDesk" : req.RoleCode.Trim());
+        await roleCmd.ExecuteNonQueryAsync(token);
+    }
+
+    const string auditSql = """
+        INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+        VALUES (@id, @actor, 'INSERT', 'Accounts', @recId, NULL, @newVal, @ip);
+        """;
+    await using (var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection))
+    {
+        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        auditCmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        auditCmd.Parameters.AddWithValue("@recId", accId);
+        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { req.Username, req.Email, req.RoleCode }));
+        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await auditCmd.ExecuteNonQueryAsync(token);
+    }
+
+    return Results.Ok(new { accountId = accId, message = $"Đã tạo tài khoản '{req.Username}' thành công!" });
+});
+
 app.MapPost("/api/accounts/{id}/toggle-status", async (
     string id,
     IConfiguration config,
@@ -873,8 +934,379 @@ app.MapGet("/api/audit-trails", async (
 });
 
 
+// BQL: PHÂN QUYỀN ĐỘNG (DYNAMIC RBAC MATRIX + IN-MEMORY CACHE INVALIDATION)
+var rbacFilePath = Path.Combine(AppContext.BaseDirectory, "rbac_matrix.json");
+var rbacLock = new object();
+Dictionary<string, Dictionary<string, bool>> LoadRbacMatrix()
+{
+    var defaults = new Dictionary<string, Dictionary<string, bool>>
+    {
+        ["dashboard"]      = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = true,  ["SecurityChief"] = true,  ["FrontDesk"] = true,  ["SanitationLead"] = true  },
+        ["residents"]      = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = false, ["Technician"] = false, ["SecurityChief"] = true,  ["FrontDesk"] = true,  ["SanitationLead"] = false },
+        ["invoices"]       = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = false, ["SecurityChief"] = false, ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["mep"]            = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = true,  ["SecurityChief"] = false, ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["parking"]        = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = false, ["Technician"] = false, ["SecurityChief"] = true,  ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["amenities"]      = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = false, ["Technician"] = false, ["SecurityChief"] = false, ["FrontDesk"] = true,  ["SanitationLead"] = false },
+        ["complaints"]     = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = false, ["Technician"] = true,  ["SecurityChief"] = true,  ["FrontDesk"] = true,  ["SanitationLead"] = true  },
+        ["pricing"]        = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = false, ["SecurityChief"] = false, ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["roles"]          = new() { ["SuperAdmin"] = true, ["BuildingManager"] = false, ["Accountant"] = false, ["Technician"] = false, ["SecurityChief"] = false, ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["action:create"]  = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = true,  ["SecurityChief"] = true,  ["FrontDesk"] = true,  ["SanitationLead"] = false },
+        ["action:update"]  = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = true,  ["SecurityChief"] = true,  ["FrontDesk"] = true,  ["SanitationLead"] = true  },
+        ["action:delete"]  = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = false, ["Technician"] = false, ["SecurityChief"] = false, ["FrontDesk"] = false, ["SanitationLead"] = false },
+        ["action:approve"] = new() { ["SuperAdmin"] = true, ["BuildingManager"] = true,  ["Accountant"] = true,  ["Technician"] = false, ["SecurityChief"] = true,  ["FrontDesk"] = false, ["SanitationLead"] = false },
+    };
+
+    lock (rbacLock)
+    {
+        if (File.Exists(rbacFilePath))
+        {
+            try
+            {
+                var json = File.ReadAllText(rbacFilePath);
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, bool>>>(json);
+                if (parsed is not null && parsed.Count > 0)
+                {
+                    foreach (var kvp in defaults)
+                    {
+                        if (!parsed.ContainsKey(kvp.Key))
+                        {
+                            parsed[kvp.Key] = kvp.Value;
+                        }
+                    }
+                    return parsed;
+                }
+            }
+            catch { }
+        }
+
+        return defaults;
+    }
+}
+
+var rbacCache = LoadRbacMatrix();
+var rbacCustomPermsPath = Path.Combine(AppContext.BaseDirectory, "rbac_custom_perms.json");
+
+List<CustomPermMeta> LoadCustomPerms()
+{
+    lock (rbacLock)
+    {
+        if (File.Exists(rbacCustomPermsPath))
+        {
+            try
+            {
+                var json = File.ReadAllText(rbacCustomPermsPath);
+                var list = System.Text.Json.JsonSerializer.Deserialize<List<CustomPermMeta>>(json);
+                if (list is not null) return list;
+            }
+            catch { }
+        }
+        return new List<CustomPermMeta>();
+    }
+}
+
+var customPermsCache = LoadCustomPerms();
+
+app.MapGet("/api/rbac/actions", () =>
+{
+    lock (rbacLock)
+    {
+        return Results.Ok(customPermsCache);
+    }
+});
+
+app.MapPost("/api/rbac/actions", async (
+    CreateCustomPermRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.PermName))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập Tên quyền thao tác!" });
+    }
+
+    var normalized = req.PermName.Trim().Normalize(System.Text.NormalizationForm.FormD);
+    var sb = new System.Text.StringBuilder();
+    foreach (var ch in normalized)
+    {
+        var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+        if (cat == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+        var c = ch == 'đ' ? 'd' : ch == 'Đ' ? 'D' : ch;
+        if (char.IsLetterOrDigit(c)) sb.Append(c);
+    }
+    var slug = sb.ToString();
+    if (string.IsNullOrWhiteSpace(slug)) slug = Guid.NewGuid().ToString("N")[..6];
+
+    var prefix = req.IsAction ? "action:" : "custom:";
+    var permId = $"{prefix}{slug}";
+
+    lock (rbacLock)
+    {
+        if (rbacCache.ContainsKey(permId))
+        {
+            permId = $"{prefix}{slug}_{Guid.NewGuid().ToString("N")[..4]}";
+        }
+
+        var existingRoles = rbacCache.Values.SelectMany(d => d.Keys).Distinct().ToList();
+        var rowDict = new Dictionary<string, bool>();
+        foreach (var r in existingRoles)
+        {
+            rowDict[r] = string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase);
+        }
+        rbacCache[permId] = rowDict;
+        File.WriteAllText(rbacFilePath, System.Text.Json.JsonSerializer.Serialize(rbacCache));
+
+        customPermsCache.Add(new CustomPermMeta(permId, req.PermName.Trim(), req.IsAction));
+        File.WriteAllText(rbacCustomPermsPath, System.Text.Json.JsonSerializer.Serialize(customPermsCache));
+    }
+
+    try
+    {
+        var connStr = config.GetConnectionString("SmartBuilding")!;
+        await using var connection = new MySqlConnector.MySqlConnection(connStr);
+        await connection.OpenAsync(token);
+
+        const string auditSql = """
+            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+            VALUES (@id, @actor, 'INSERT', 'Permissions', @recId, NULL, @newVal, @ip);
+            """;
+        await using var cmd = new MySqlConnector.MySqlCommand(auditSql, connection);
+        cmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        cmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        cmd.Parameters.AddWithValue("@recId", permId);
+        cmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { permId, req.PermName, req.IsAction }));
+        cmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+    catch { }
+
+    return Results.Ok(new { id = permId, name = req.PermName.Trim(), isAction = req.IsAction, message = $"Đã thêm quyền '{req.PermName.Trim()}' vào Ma trận!" });
+});
+
+app.MapGet("/api/rbac/roles", async (
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    const string sql = """
+        SELECT Id, RoleCode, RoleName, IFNULL(Description, '') AS Description
+        FROM Roles
+        WHERE RoleCode <> 'Resident'
+        ORDER BY Id ASC;
+        """;
+
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    var list = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        list.Add(new
+        {
+            Id = reader.GetString("Id"),
+            RoleCode = reader.GetString("RoleCode"),
+            RoleName = reader.GetString("RoleName"),
+            Description = reader.GetString("Description")
+        });
+    }
+
+    return Results.Ok(list);
+});
+
+app.MapPost("/api/rbac/roles", async (
+    CreateRoleRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.RoleName))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập Tên vai trò!" });
+    }
+
+    string GenerateRoleCode(string name)
+    {
+        var normalized = name.Normalize(System.Text.NormalizationForm.FormD);
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in normalized)
+        {
+            var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (cat == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+            var c = ch == 'đ' ? 'd' : ch == 'Đ' ? 'D' : ch;
+            if (char.IsLetterOrDigit(c)) sb.Append(c);
+        }
+        var code = sb.ToString();
+        return string.IsNullOrWhiteSpace(code) ? $"Role_{Guid.NewGuid().ToString("N")[..6]}" : code;
+    }
+
+    var cleanCode = string.IsNullOrWhiteSpace(req.RoleCode) ? GenerateRoleCode(req.RoleName.Trim()) : req.RoleCode.Trim();
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var roleId = $"R-{Guid.NewGuid().ToString("N")[..6]}";
+    const string sql = """
+        INSERT INTO Roles (Id, RoleCode, RoleName, Description)
+        VALUES (@id, @code, @name, @desc);
+        """;
+
+    await using (var cmd = new MySqlConnector.MySqlCommand(sql, connection))
+    {
+        cmd.Parameters.AddWithValue("@id", roleId);
+        cmd.Parameters.AddWithValue("@code", cleanCode);
+        cmd.Parameters.AddWithValue("@name", req.RoleName.Trim());
+        cmd.Parameters.AddWithValue("@desc", req.Description?.Trim() ?? "");
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+
+    if (req.AssignedAccountIds is { Count: > 0 })
+    {
+        foreach (var accId in req.AssignedAccountIds.Distinct())
+        {
+            const string delSql = "DELETE FROM UserRoles WHERE AccountId = @accId;";
+            await using (var delCmd = new MySqlConnector.MySqlCommand(delSql, connection))
+            {
+                delCmd.Parameters.AddWithValue("@accId", accId);
+                await delCmd.ExecuteNonQueryAsync(token);
+            }
+
+            const string insSql = "INSERT INTO UserRoles (AccountId, RoleId) VALUES (@accId, @roleId);";
+            await using (var insCmd = new MySqlConnector.MySqlCommand(insSql, connection))
+            {
+                insCmd.Parameters.AddWithValue("@accId", accId);
+                insCmd.Parameters.AddWithValue("@roleId", roleId);
+                await insCmd.ExecuteNonQueryAsync(token);
+            }
+        }
+    }
+
+    lock (rbacLock)
+    {
+        var initialSet = req.InitialPermissions is { Count: > 0 }
+            ? new HashSet<string>(req.InitialPermissions, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dashboard" };
+
+        foreach (var kvp in rbacCache)
+        {
+            kvp.Value[cleanCode] = initialSet.Contains(kvp.Key);
+        }
+        File.WriteAllText(rbacFilePath, System.Text.Json.JsonSerializer.Serialize(rbacCache));
+    }
+
+    const string auditSql = """
+        INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+        VALUES (@id, @actor, 'INSERT', 'Roles', @recId, NULL, @newVal, @ip);
+        """;
+    await using (var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection))
+    {
+        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        auditCmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        auditCmd.Parameters.AddWithValue("@recId", roleId);
+        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { RoleCode = cleanCode, req.RoleName, req.Description, req.AssignedAccountIds }));
+        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await auditCmd.ExecuteNonQueryAsync(token);
+    }
+
+    return Results.Ok(new { id = roleId, roleCode = cleanCode, roleName = req.RoleName.Trim(), message = $"Đã thêm vai trò '{req.RoleName}' thành công!" });
+});
+
+app.MapGet("/api/rbac/matrix", () =>
+{
+    lock (rbacLock)
+    {
+        return Results.Ok(rbacCache);
+    }
+});
+
+app.MapGet("/api/rbac/permissions", (string? role) =>
+{
+    var r = string.IsNullOrWhiteSpace(role) ? "SuperAdmin" : role.Trim();
+    lock (rbacLock)
+    {
+        if (string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Ok(new { roleCode = "SuperAdmin", allowedModules = rbacCache.Keys.ToList() });
+        }
+
+        var allowed = rbacCache
+            .Where(kvp => kvp.Value.TryGetValue(r, out var ok) && ok)
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        return Results.Ok(new { roleCode = r, allowedModules = allowed });
+    }
+});
+
+app.MapPost("/api/rbac/toggle", async (
+    RbacToggleRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.Equals(req.RoleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.BadRequest(new { message = "Không thể tắt quyền của SuperAdmin!" });
+    }
+
+    bool oldValue;
+    lock (rbacLock)
+    {
+        if (!rbacCache.TryGetValue(req.ModuleId, out var roleMap))
+        {
+            return Results.NotFound(new { message = $"Không tìm thấy phân hệ '{req.ModuleId}'." });
+        }
+
+        roleMap.TryGetValue(req.RoleCode, out oldValue);
+        roleMap[req.RoleCode] = req.Allowed;
+
+        File.WriteAllText(rbacFilePath, System.Text.Json.JsonSerializer.Serialize(rbacCache));
+    }
+
+    // Ghi vết vào AuditTrails trong MySQL
+    try
+    {
+        var connStr = config.GetConnectionString("SmartBuilding")!;
+        await using var connection = new MySqlConnector.MySqlConnection(connStr);
+        await connection.OpenAsync(token);
+
+        const string auditSql = """
+            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+            VALUES (@id, @accId, 'UPDATE', 'RolePermissions', @recId, @oldVal, @newVal, @ip);
+            """;
+        await using var cmd = new MySqlConnector.MySqlCommand(auditSql, connection);
+        cmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        cmd.Parameters.AddWithValue("@accId", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        cmd.Parameters.AddWithValue("@recId", $"{req.RoleCode}:{req.ModuleId}");
+        cmd.Parameters.AddWithValue("@oldVal", System.Text.Json.JsonSerializer.Serialize(new { Allowed = oldValue }));
+        cmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { Allowed = req.Allowed }));
+        cmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+    catch
+    {
+        // Do not block permission update if audit insert fails
+    }
+
+    return Results.Ok(new
+    {
+        message = $"Đã cập nhật quyền '{req.RoleCode}' cho phân hệ '{req.ModuleId}' thành {(req.Allowed ? "Cho phép" : "Từ chối")}!",
+        moduleId = req.ModuleId,
+        roleCode = req.RoleCode,
+        allowed = req.Allowed
+    });
+});
+
+
 // SYSTEM
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
 app.Run();
+
+public record RbacToggleRequest(string ModuleId, string RoleCode, bool Allowed, string? ActorAccountId = null);
+public record CreateStaffAccountRequest(string Username, string Email, string Password, string RoleCode, string? ActorAccountId = null);
+public record CreateRoleRequest(string? RoleCode, string RoleName, string? Description = null, List<string>? AssignedAccountIds = null, List<string>? InitialPermissions = null, string? ActorAccountId = null);
+public record CreateCustomPermRequest(string PermName, bool IsAction = true, string? ActorAccountId = null);
+public record CustomPermMeta(string Id, string Name, bool IsAction);
