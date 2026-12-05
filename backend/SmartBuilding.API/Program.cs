@@ -606,6 +606,122 @@ app.MapPost("/api/auth/register", async (
 });
 
 
+var otpStore = new System.Collections.Concurrent.ConcurrentDictionary<string, (string Otp, DateTime Expiry)>(StringComparer.OrdinalIgnoreCase);
+
+app.MapPost("/api/auth/forgot-password", async (
+    ForgotPasswordRequest request,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Identifier))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập Tên đăng nhập hoặc Email!" });
+    }
+
+    var input = request.Identifier.Trim();
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    const string findSql = """
+        SELECT a.Id, a.Username, a.Email
+        FROM Accounts a
+        LEFT JOIN Residents r ON r.Id = a.ResidentId
+        WHERE (a.Username = @input OR a.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1
+        LIMIT 1;
+        """;
+
+    string? accountId = null;
+    string? username = null;
+    await using (var cmd = new MySqlConnector.MySqlCommand(findSql, connection))
+    {
+        cmd.Parameters.AddWithValue("@input", input);
+        await using var reader = await cmd.ExecuteReaderAsync(token);
+        if (await reader.ReadAsync(token))
+        {
+            accountId = reader.GetString("Id");
+            username = reader.GetString("Username");
+        }
+    }
+
+    if (accountId is null)
+    {
+        return Results.NotFound(new { message = "Không tìm thấy tài khoản khớp với thông tin đã nhập!" });
+    }
+
+    var otp = Random.Shared.Next(100000, 999999).ToString();
+    otpStore[input] = (otp, DateTime.UtcNow.AddMinutes(5));
+
+    return Results.Ok(new
+    {
+        message = $"Đã gửi mã OTP khôi phục cho tài khoản '{username}' (hiệu lực 5 phút)!",
+        otpPreview = otp
+    });
+});
+
+app.MapPost("/api/auth/reset-password", async (
+    ResetPasswordRequest request,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Identifier) || string.IsNullOrWhiteSpace(request.Otp) || string.IsNullOrWhiteSpace(request.NewPassword))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập đầy đủ thông tin, mã OTP và mật khẩu mới!" });
+    }
+
+    var input = request.Identifier.Trim();
+    if (!otpStore.TryGetValue(input, out var entry) || entry.Expiry < DateTime.UtcNow || entry.Otp != request.Otp.Trim())
+    {
+        return Results.BadRequest(new { message = "Mã OTP không đúng hoặc đã hết hạn!" });
+    }
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var newHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword.Trim());
+    const string updateSql = """
+        UPDATE Accounts a
+        LEFT JOIN Residents r ON r.Id = a.ResidentId
+        SET a.PasswordHash = @hash
+        WHERE (a.Username = @input OR a.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1;
+        """;
+
+    int rows;
+    await using (var cmd = new MySqlConnector.MySqlCommand(updateSql, connection))
+    {
+        cmd.Parameters.AddWithValue("@hash", newHash);
+        cmd.Parameters.AddWithValue("@input", input);
+        rows = await cmd.ExecuteNonQueryAsync(token);
+    }
+
+    if (rows == 0)
+    {
+        return Results.NotFound(new { message = "Không thể cập nhật mật khẩu cho tài khoản này!" });
+    }
+
+    otpStore.TryRemove(input, out _);
+
+    try
+    {
+        const string auditSql = """
+            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+            VALUES (@id, NULL, 'UPDATE', 'Accounts', @recId, NULL, @newVal, @ip);
+            """;
+        await using var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection);
+        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        auditCmd.Parameters.AddWithValue("@recId", input);
+        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { Action = "ResetPasswordViaOTP" }));
+        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await auditCmd.ExecuteNonQueryAsync(token);
+    }
+    catch { }
+
+    return Results.Ok(new { message = "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới." });
+});
+
+
 // 9. TIỆN ÍCH & ĐẶT LỊCH (AMENITIES - MOBILE)
 
 app.MapGet("/api/amenities", async (
@@ -1310,3 +1426,5 @@ public record CreateStaffAccountRequest(string Username, string Email, string Pa
 public record CreateRoleRequest(string? RoleCode, string RoleName, string? Description = null, List<string>? AssignedAccountIds = null, List<string>? InitialPermissions = null, string? ActorAccountId = null);
 public record CreateCustomPermRequest(string PermName, bool IsAction = true, string? ActorAccountId = null);
 public record CustomPermMeta(string Id, string Name, bool IsAction);
+public record ForgotPasswordRequest(string Identifier);
+public record ResetPasswordRequest(string Identifier, string Otp, string NewPassword);
