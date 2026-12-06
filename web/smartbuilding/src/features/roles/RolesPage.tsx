@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import {
   getStaffAccounts,
+  getResidentAccounts,
+  getAvailableResidentsForAccount,
+  createResidentAccount,
+  updateResidentAccount,
   toggleAccountStatus,
   createStaffAccount,
   getAuditTrails,
@@ -10,8 +14,12 @@ import {
   createRbacRole,
   getCustomPermissions,
   createCustomPermission,
+  updateCustomPermission,
+  deleteCustomPermission,
   toggleRbacPermission,
   type StaffAccountItem,
+  type ResidentAccountItem,
+  type AvailableResidentForAccountItem,
   type AuditTrailItem,
   type RbacRoleItem
 } from '../../data/api'
@@ -73,7 +81,9 @@ const initialModules: Array<{ id: string; name: string; isAction?: boolean; role
 
 export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, triggerCreateModal, onResetTriggerCreate }: Props) {
   const [activeTab, setActiveTab] = useState<'accounts' | 'matrix' | 'audit'>('accounts')
+  const [accountSubTab, setAccountSubTab] = useState<'staff' | 'residents'>('staff')
   const [staffList, setStaffList] = useState<StaffAccountItem[]>([])
+  const [residentList, setResidentList] = useState<ResidentAccountItem[]>([])
   const [rolesList, setRolesList] = useState<RbacRoleItem[]>(DEFAULT_ROLES)
   const [auditList, setAuditList] = useState<AuditTrailItem[]>([])
   const [permMatrix, setPermMatrix] = useState(initialModules)
@@ -103,6 +113,30 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
   const [permIsActionInput, setPermIsActionInput] = useState(true)
   const [creatingPerm, setCreatingPerm] = useState(false)
 
+  // Edit Custom Permission Modal state
+  const [editingPerm, setEditingPerm] = useState<{ id: string; name: string; isAction: boolean } | null>(null)
+  const [editPermName, setEditPermName] = useState('')
+  const [editPermIsAction, setEditPermIsAction] = useState(true)
+  const [savingEditPerm, setSavingEditPerm] = useState(false)
+
+  // Create Resident Account Modal state
+  const [isCreateResidentAccOpen, setIsCreateResidentAccOpen] = useState(false)
+  const [availableResidents, setAvailableResidents] = useState<AvailableResidentForAccountItem[]>([])
+  const [selectedResidentId, setSelectedResidentId] = useState('')
+  const [resAccUsername, setResAccUsername] = useState('')
+  const [resAccEmail, setResAccEmail] = useState('')
+  const [resAccPassword, setResAccPassword] = useState('123456')
+  const [creatingResAcc, setCreatingResAcc] = useState(false)
+
+  // Edit Resident Account Modal state
+  const [editingResidentAcc, setEditingResidentAcc] = useState<ResidentAccountItem | null>(null)
+  const [editResUsername, setEditResUsername] = useState('')
+  const [editResFullName, setEditResFullName] = useState('')
+  const [editResPhone, setEditResPhone] = useState('')
+  const [editResEmail, setEditResEmail] = useState('')
+  const [editResPassword, setEditResPassword] = useState('')
+  const [savingResAcc, setSavingResAcc] = useState(false)
+
   useEffect(() => {
     if (triggerCreateModal) {
       setIsCreateOpen(true)
@@ -113,14 +147,16 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
   const loadData = async () => {
     setLoading(true)
     try {
-      const [staffData, auditData, matrixData, rolesData, customPermsData] = await Promise.all([
+      const [staffData, residentData, auditData, matrixData, rolesData, customPermsData] = await Promise.all([
         getStaffAccounts(),
+        getResidentAccounts().catch(() => []),
         getAuditTrails(),
         getRbacMatrix().catch(() => null),
         getRbacRoles().catch(() => null),
         getCustomPermissions().catch(() => [])
       ])
       setStaffList(staffData)
+      setResidentList(residentData)
       setAuditList(auditData)
       if (rolesData && rolesData.length > 0) {
         setRolesList(rolesData)
@@ -160,6 +196,7 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
     try {
       await toggleAccountStatus(accountId)
       setStaffList(prev => prev.map(s => s.id === accountId ? { ...s, isActive: !currentActive } : s))
+      setResidentList(prev => prev.map(r => r.id === accountId ? { ...r, isActive: !currentActive } : r))
       setFeedback(`Đã ${!currentActive ? 'mở khóa' : 'khóa'} tài khoản thành công! Quyền hạn có hiệu lực ngay lập tức.`)
       setTimeout(() => setFeedback(null), 4000)
     } catch {
@@ -287,6 +324,129 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
     }
   }
 
+  const isCustomPermission = (id: string) => {
+    const builtInActionIds = ['action:create', 'action:update', 'action:delete', 'action:approve']
+    return id.startsWith('custom:') || (id.startsWith('action:') && !builtInActionIds.includes(id))
+  }
+
+  const handleDeleteCustomPerm = async (id: string, name: string) => {
+    if (!window.confirm(`Bạn có chắc muốn xóa quyền "${name}" khỏi Ma trận phân quyền?`)) return
+    try {
+      const res = await deleteCustomPermission(id, actorAccountId)
+      setFeedback(res.message)
+      await loadData()
+      onPermissionsChanged?.()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể xóa quyền')
+    }
+  }
+
+  const openEditPermModal = (id: string, name: string, isAction: boolean) => {
+    setEditingPerm({ id, name, isAction })
+    setEditPermName(isAction ? name.replace(/^Quyền\s+/i, '') : name)
+    setEditPermIsAction(isAction)
+  }
+
+  const handleSaveEditPerm = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingPerm) return
+    setSavingEditPerm(true)
+    try {
+      const res = await updateCustomPermission(editingPerm.id, {
+        permName: editPermName,
+        isAction: editPermIsAction,
+        actorAccountId
+      })
+      setEditingPerm(null)
+      setFeedback(res.message)
+      await loadData()
+      onPermissionsChanged?.()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể cập nhật quyền')
+    } finally {
+      setSavingEditPerm(false)
+    }
+  }
+
+  const openCreateResidentAccModal = async () => {
+    setIsCreateResidentAccOpen(true)
+    try {
+      const avail = await getAvailableResidentsForAccount()
+      setAvailableResidents(avail)
+      if (avail.length > 0) {
+        const first = avail[0]
+        setSelectedResidentId(first.residentId)
+        setResAccUsername(first.phoneNumber || first.email || '')
+        setResAccEmail(first.email || '')
+      } else {
+        setSelectedResidentId('')
+      }
+    } catch {
+      setAvailableResidents([])
+    }
+  }
+
+  const handleCreateResidentAcc = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedResidentId) return
+    setCreatingResAcc(true)
+    try {
+      const res = await createResidentAccount({
+        residentId: selectedResidentId,
+        username: resAccUsername,
+        email: resAccEmail,
+        password: resAccPassword,
+        actorAccountId
+      })
+      setIsCreateResidentAccOpen(false)
+      setResAccUsername('')
+      setResAccEmail('')
+      setResAccPassword('123456')
+      setFeedback(res.message)
+      await loadData()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể tạo tài khoản cư dân')
+    } finally {
+      setCreatingResAcc(false)
+    }
+  }
+
+  const openEditResidentAccModal = (r: ResidentAccountItem) => {
+    setEditingResidentAcc(r)
+    setEditResUsername(r.username)
+    setEditResFullName(r.fullName)
+    setEditResPhone(r.phone)
+    setEditResEmail(r.email)
+    setEditResPassword('')
+  }
+
+  const handleSaveResidentAcc = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingResidentAcc) return
+    setSavingResAcc(true)
+    try {
+      const res = await updateResidentAccount(editingResidentAcc.id, {
+        username: editResUsername,
+        email: editResEmail,
+        fullName: editResFullName,
+        phone: editResPhone,
+        newPassword: editResPassword.trim() ? editResPassword.trim() : undefined,
+        actorAccountId
+      })
+      setEditingResidentAcc(null)
+      setFeedback(res.message)
+      await loadData()
+      setTimeout(() => setFeedback(null), 4000)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể cập nhật tài khoản cư dân')
+    } finally {
+      setSavingResAcc(false)
+    }
+  }
+
   const getRoleAllowedModuleLabels = (roleCode: string) => {
     if (roleCode === 'SuperAdmin') return ['Toàn quyền (9/9)']
     return permMatrix
@@ -294,18 +454,21 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
       .map(m => MODULE_SHORT_LABELS[m.id] || m.id)
   }
 
-  const getRoleAllowedActionLabels = (roleCode: string) => {
-    if (roleCode === 'SuperAdmin') return ['+ Tạo', '✎ Sửa', '✕ Xóa', '✓ Duyệt']
-    return permMatrix
-      .filter(m => m.isAction && Boolean((m.roles as Record<string, boolean>)[roleCode]))
-      .map(m => ACTION_SHORT_LABELS[m.id] || m.id)
-  }
-
   const filteredStaff = staffList.filter(s =>
     query
       ? s.username.toLowerCase().includes(query.toLowerCase()) ||
         s.email.toLowerCase().includes(query.toLowerCase()) ||
         s.roleName.toLowerCase().includes(query.toLowerCase())
+      : true
+  )
+
+  const filteredResidents = residentList.filter(r =>
+    query
+      ? r.username.toLowerCase().includes(query.toLowerCase()) ||
+        r.fullName.toLowerCase().includes(query.toLowerCase()) ||
+        r.email.toLowerCase().includes(query.toLowerCase()) ||
+        r.phone.toLowerCase().includes(query.toLowerCase()) ||
+        r.apartmentCode.toLowerCase().includes(query.toLowerCase())
       : true
   )
 
@@ -391,30 +554,97 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
         <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>Đang tải cấu hình phân quyền...</div>
       ) : activeTab === 'accounts' ? (
         <div className="panel-card">
-          <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>Danh sách tài khoản BQL & Nhân viên vận hành</h3>
-              <span style={{ fontSize: '12px', color: '#64748b' }}>Mã băm mật khẩu Bcrypt · Token JWT · Hiển thị trực tiếp các phân hệ được cấp phép</span>
+              <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>
+                {accountSubTab === 'staff' ? 'Danh sách tài khoản BQL & Nhân viên vận hành' : 'Danh sách tài khoản Cư dân (Mobile App)'}
+              </h3>
+              <span style={{ fontSize: '12px', color: '#64748b' }}>
+                {accountSubTab === 'staff'
+                  ? 'Mã băm mật khẩu Bcrypt · Token JWT · Nhấn trực tiếp vào + Tạo / ✎ Sửa / ✕ Xóa / ✓ Duyệt để bật/tắt quyền theo vai trò'
+                  : 'Tài khoản đăng nhập Mobile App của cư dân · BQL có thể khóa hoặc mở khóa quyền truy cập'}
+              </span>
             </div>
-            <button
-              onClick={() => setIsCreateOpen(true)}
-              style={{
-                padding: '7px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                background: '#2563eb',
-                color: '#fff',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <Icon name="person_add" /> Thêm nhân viên BQL
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setAccountSubTab('staff')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: accountSubTab === 'staff' ? '#ffffff' : 'transparent',
+                    color: accountSubTab === 'staff' ? '#1d4ed8' : '#475569',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: accountSubTab === 'staff' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none'
+                  }}
+                >
+                  Nhân sự BQL ({staffList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountSubTab('residents')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: accountSubTab === 'residents' ? '#ffffff' : 'transparent',
+                    color: accountSubTab === 'residents' ? '#1d4ed8' : '#475569',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: accountSubTab === 'residents' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none'
+                  }}
+                >
+                  Cư dân Mobile ({residentList.length})
+                </button>
+              </div>
+              {accountSubTab === 'staff' ? (
+                <button
+                  onClick={() => setIsCreateOpen(true)}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#2563eb',
+                    color: '#fff',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Icon name="person_add" /> Thêm nhân viên BQL
+                </button>
+              ) : (
+                <button
+                  onClick={openCreateResidentAccModal}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#2563eb',
+                    color: '#fff',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Icon name="person_add" /> Thêm tài khoản cư dân
+                </button>
+              )}
+            </div>
           </div>
+
+          {accountSubTab === 'staff' ? (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
               <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
@@ -430,7 +660,8 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
             <tbody>
               {filteredStaff.map(s => {
                 const allowedLabels = getRoleAllowedModuleLabels(s.roleCode)
-                const allowedActions = getRoleAllowedActionLabels(s.roleCode)
+                const actionModules = permMatrix.filter(m => m.isAction)
+                const isSuperAdmin = s.roleCode === 'SuperAdmin'
                 return (
                 <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600, color: '#1e293b' }}>{s.id}</td>
@@ -447,19 +678,44 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
                         <span className="perm-pill none">Chưa cấp phân hệ</span>
                       ) : (
                         allowedLabels.map(lbl => (
-                          <span key={lbl} className={`perm-pill ${s.roleCode === 'SuperAdmin' ? 'all' : ''}`}>
+                          <span key={lbl} className={`perm-pill ${isSuperAdmin ? 'all' : ''}`}>
                             {lbl}
                           </span>
                         ))
                       )}
                     </div>
-                    {allowedActions.length > 0 && (
+                    {actionModules.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                        {allowedActions.map(act => (
-                          <span key={act} style={{ padding: '1px 6px', borderRadius: '5px', background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', fontSize: '10px', fontWeight: 700 }}>
-                            {act}
-                          </span>
-                        ))}
+                        {actionModules.map(actMod => {
+                          const enabled = isSuperAdmin || Boolean((actMod.roles as Record<string, boolean>)[s.roleCode])
+                          const label = ACTION_SHORT_LABELS[actMod.id] || actMod.name.replace(/^Quyền\s+/i, '')
+                          return (
+                            <button
+                              key={actMod.id}
+                              type="button"
+                              disabled={isSuperAdmin}
+                              onClick={() => handleToggleMatrixPerm(actMod.id, s.roleCode)}
+                              title={
+                                isSuperAdmin
+                                  ? 'SuperAdmin luôn có toàn quyền'
+                                  : `Nhấn để ${enabled ? 'tắt' : 'bật'} quyền "${label}" cho vai trò ${s.roleName}`
+                              }
+                              style={{
+                                padding: '2px 7px',
+                                borderRadius: '5px',
+                                background: enabled ? '#f0fdf4' : '#f8fafc',
+                                color: enabled ? '#15803d' : '#94a3b8',
+                                border: `1px solid ${enabled ? '#bbf7d0' : '#e2e8f0'}`,
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                cursor: isSuperAdmin ? 'default' : 'pointer',
+                                opacity: enabled ? 1 : 0.75
+                              }}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
                       </div>
                     )}
                   </td>
@@ -500,6 +756,98 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
               })}
             </tbody>
           </table>
+          ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
+                <th style={{ padding: '10px 14px' }}>Mã TK</th>
+                <th style={{ padding: '10px 14px' }}>Tên đăng nhập</th>
+                <th style={{ padding: '10px 14px' }}>Họ tên cư dân</th>
+                <th style={{ padding: '10px 14px' }}>Căn hộ</th>
+                <th style={{ padding: '10px 14px' }}>SĐT / Email</th>
+                <th style={{ padding: '10px 14px' }}>Vai trò</th>
+                <th style={{ padding: '10px 14px' }}>Trạng thái</th>
+                <th style={{ padding: '10px 14px', textAlign: 'right' }}>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredResidents.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>
+                    Chưa có tài khoản cư dân nào phù hợp.
+                  </td>
+                </tr>
+              ) : filteredResidents.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600, color: '#1e293b' }}>{r.id}</td>
+                  <td style={{ padding: '10px 14px', fontWeight: 600, color: '#2563eb' }}>{r.username}</td>
+                  <td style={{ padding: '10px 14px', fontWeight: 600, color: '#0f172a' }}>{r.fullName}</td>
+                  <td style={{ padding: '10px 14px' }}>
+                    <span style={{ padding: '2px 8px', borderRadius: '6px', background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, fontSize: '12px' }}>
+                      {r.apartmentCode}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 14px', color: '#475569' }}>
+                    <div>{r.phone || '—'}</div>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>{r.email || '—'}</div>
+                  </td>
+                  <td style={{ padding: '10px 14px' }}>
+                    <span className="perm-pill">{r.residentType}</span>
+                  </td>
+                  <td style={{ padding: '10px 14px' }}>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '2px 8px',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      background: r.isActive ? '#dcfce7' : '#fee2e2',
+                      color: r.isActive ? '#15803d' : '#991b1b'
+                    }}>
+                      {r.isActive ? '● Đang hoạt động' : '✕ Đã khóa'}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        onClick={() => openEditResidentAccModal(r)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: '1px solid #cbd5e1',
+                          background: '#f8fafc',
+                          color: '#1e293b'
+                        }}
+                      >
+                        Chỉnh sửa
+                      </button>
+                      <button
+                        onClick={() => handleToggleStatus(r.id, r.isActive)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: '1px solid #cbd5e1',
+                          background: r.isActive ? '#fff1f2' : '#f0fdf4',
+                          color: r.isActive ? '#e11d48' : '#16a34a'
+                        }}
+                      >
+                        {r.isActive ? 'Khóa tài khoản' : 'Mở khóa'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          )}
         </div>
       ) : activeTab === 'matrix' ? (
         <div className="panel-card" style={{ overflowX: 'auto' }}>
@@ -573,7 +921,49 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
                   }}
                 >
                   <td style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: m.isAction ? '#b45309' : '#1e293b' }}>
-                    {m.name}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <span>{m.name}</span>
+                      {isCustomPermission(m.id) && (
+                        <div style={{ display: 'inline-flex', gap: '4px', flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditPermModal(m.id, m.name, Boolean(m.isAction))}
+                            title={`Sửa quyền "${m.name}"`}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              background: '#f8fafc',
+                              color: '#1e293b',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomPerm(m.id, m.name)}
+                            title={`Xóa quyền "${m.name}"`}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: '6px',
+                              border: '1px solid #fecaca',
+                              background: '#fff1f2',
+                              color: '#dc2626',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </td>
                   {rolesList.map(r => {
                     const checked = Boolean((m.roles as Record<string, boolean>)[r.roleCode])
@@ -898,6 +1288,230 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
                   style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
                 >
                   {creatingPerm ? 'Đang thêm...' : 'Thêm vào Ma trận'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Sửa quyền tùy chỉnh */}
+      {editingPerm && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110 }}>
+          <div style={{ background: '#fff', borderRadius: '14px', padding: '24px', width: '440px', maxWidth: '92%', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Chỉnh sửa Quyền tùy chỉnh</h3>
+              <button onClick={() => setEditingPerm(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditPerm} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tên quyền / phân hệ</label>
+                <input
+                  required
+                  value={editPermName}
+                  onChange={e => setEditPermName(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Loại quyền</label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditPermIsAction(true)}
+                    style={{
+                      flex: 1,
+                      padding: '8px',
+                      borderRadius: '8px',
+                      border: `1px solid ${editPermIsAction ? '#d97706' : '#cbd5e1'}`,
+                      background: editPermIsAction ? '#fef3c7' : '#fff',
+                      color: editPermIsAction ? '#b45309' : '#475569',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Quyền thao tác
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditPermIsAction(false)}
+                    style={{
+                      flex: 1,
+                      padding: '8px',
+                      borderRadius: '8px',
+                      border: `1px solid ${!editPermIsAction ? '#2563eb' : '#cbd5e1'}`,
+                      background: !editPermIsAction ? '#eff6ff' : '#fff',
+                      color: !editPermIsAction ? '#1d4ed8' : '#475569',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Phân hệ mới
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button type="button" onClick={() => setEditingPerm(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', cursor: 'pointer' }}>
+                  Hủy
+                </button>
+                <button type="submit" disabled={savingEditPerm} style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+                  {savingEditPerm ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thêm tài khoản cư dân Mobile */}
+      {isCreateResidentAccOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110 }}>
+          <div style={{ background: '#fff', borderRadius: '14px', padding: '24px', width: '480px', maxWidth: '92%', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Cấp tài khoản Mobile cho Cư dân</h3>
+              <button onClick={() => setIsCreateResidentAccOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateResidentAcc} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Chọn cư dân (chưa có tài khoản)</label>
+                <select
+                  required
+                  value={selectedResidentId}
+                  onChange={e => {
+                    const id = e.target.value
+                    setSelectedResidentId(id)
+                    const found = availableResidents.find(x => x.residentId === id)
+                    if (found) {
+                      setResAccUsername(found.phoneNumber || found.email || '')
+                      setResAccEmail(found.email || '')
+                    }
+                  }}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}
+                >
+                  {availableResidents.length === 0 ? (
+                    <option value="">Tất cả cư dân hiện tại đều đã có tài khoản</option>
+                  ) : (
+                    availableResidents.map(ar => (
+                      <option key={ar.residentId} value={ar.residentId}>
+                        {ar.apartmentNumber} - {ar.fullName} ({ar.phoneNumber || 'Chưa có SĐT'})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tên đăng nhập (SĐT hoặc Username)</label>
+                <input
+                  required
+                  value={resAccUsername}
+                  onChange={e => setResAccUsername(e.target.value)}
+                  placeholder="Ví dụ: 0901234567"
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Email</label>
+                <input
+                  type="email"
+                  value={resAccEmail}
+                  onChange={e => setResAccEmail(e.target.value)}
+                  placeholder="cudan@gmail.com"
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Mật khẩu khởi tạo</label>
+                <input
+                  required
+                  type="text"
+                  value={resAccPassword}
+                  onChange={e => setResAccPassword(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button type="button" onClick={() => setIsCreateResidentAccOpen(false)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', cursor: 'pointer' }}>
+                  Hủy
+                </button>
+                <button type="submit" disabled={creatingResAcc || !selectedResidentId} style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer', opacity: creatingResAcc || !selectedResidentId ? 0.6 : 1 }}>
+                  {creatingResAcc ? 'Đang tạo...' : 'Tạo tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Chỉnh sửa tài khoản & thông tin cư dân */}
+      {editingResidentAcc && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110 }}>
+          <div style={{ background: '#fff', borderRadius: '14px', padding: '24px', width: '480px', maxWidth: '92%', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#0f172a' }}>Chỉnh sửa Cư dân ({editingResidentAcc.apartmentCode})</h3>
+              <button onClick={() => setEditingResidentAcc(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveResidentAcc} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Họ và tên cư dân</label>
+                <input
+                  required
+                  value={editResFullName}
+                  onChange={e => setEditResFullName(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tên đăng nhập</label>
+                  <input
+                    required
+                    value={editResUsername}
+                    onChange={e => setEditResUsername(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Số điện thoại</label>
+                  <input
+                    value={editResPhone}
+                    onChange={e => setEditResPhone(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Email</label>
+                <input
+                  type="email"
+                  value={editResEmail}
+                  onChange={e => setEditResEmail(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Đặt lại mật khẩu mới (để trống nếu giữ nguyên)</label>
+                <input
+                  type="text"
+                  value={editResPassword}
+                  onChange={e => setEditResPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu mới nếu muốn đổi..."
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button type="button" onClick={() => setEditingResidentAcc(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', cursor: 'pointer' }}>
+                  Hủy
+                </button>
+                <button type="submit" disabled={savingResAcc} style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+                  {savingResAcc ? 'Đang lưu...' : 'Lưu thay đổi'}
                 </button>
               </div>
             </form>

@@ -919,6 +919,234 @@ app.MapGet("/api/accounts/staff", async (
     return Results.Ok(list);
 });
 
+app.MapGet("/api/accounts/residents", async (
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    const string sql = """
+        SELECT
+            a.Id,
+            a.ResidentId,
+            a.Username,
+            COALESCE(NULLIF(a.Email, ''), r.Email) AS Email,
+            a.IsActive,
+            r.FullName,
+            r.PhoneNumber AS Phone,
+            COALESCE(ah.ContractType, 'Cư dân') AS ResidentType,
+            COALESCE(apt.ApartmentNumber, '—') AS ApartmentCode,
+            DATE_FORMAT(a.CreatedAt, '%d/%m/%Y %H:%i') AS CreatedAt
+        FROM Accounts a
+        INNER JOIN Residents r ON r.Id = a.ResidentId
+        LEFT JOIN ApartmentHistories ah ON ah.ResidentId = r.Id AND ah.IsCurrent = 1
+        LEFT JOIN Apartments apt ON apt.Id = ah.ApartmentId
+        WHERE a.ResidentId IS NOT NULL
+        ORDER BY apt.ApartmentNumber, r.FullName;
+        """;
+
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    var list = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        list.Add(new
+        {
+            Id = reader.GetString("Id"),
+            ResidentId = reader.GetString("ResidentId"),
+            Username = reader.GetString("Username"),
+            Email = reader.IsDBNull(reader.GetOrdinal("Email")) ? "" : reader.GetString("Email"),
+            IsActive = reader.GetBoolean("IsActive"),
+            FullName = reader.IsDBNull(reader.GetOrdinal("FullName")) ? "" : reader.GetString("FullName"),
+            Phone = reader.IsDBNull(reader.GetOrdinal("Phone")) ? "" : reader.GetString("Phone"),
+            ResidentType = reader.IsDBNull(reader.GetOrdinal("ResidentType")) ? "Cư dân" : reader.GetString("ResidentType"),
+            ApartmentCode = reader.IsDBNull(reader.GetOrdinal("ApartmentCode")) ? "—" : reader.GetString("ApartmentCode"),
+            CreatedAt = reader.GetString("CreatedAt")
+        });
+    }
+
+    return Results.Ok(list);
+});
+
+app.MapGet("/api/accounts/residents/available", async (
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    const string sql = """
+        SELECT
+            r.Id AS ResidentId,
+            r.FullName,
+            r.PhoneNumber,
+            COALESCE(r.Email, '') AS Email,
+            COALESCE(apt.ApartmentNumber, '—') AS ApartmentNumber
+        FROM Residents r
+        LEFT JOIN Accounts a ON a.ResidentId = r.Id
+        LEFT JOIN ApartmentHistories ah ON ah.ResidentId = r.Id AND ah.IsCurrent = 1
+        LEFT JOIN Apartments apt ON apt.Id = ah.ApartmentId
+        WHERE a.Id IS NULL
+        ORDER BY apt.ApartmentNumber, r.FullName;
+        """;
+
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    var list = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        list.Add(new
+        {
+            ResidentId = reader.GetString("ResidentId"),
+            FullName = reader.GetString("FullName"),
+            PhoneNumber = reader.IsDBNull(reader.GetOrdinal("PhoneNumber")) ? "" : reader.GetString("PhoneNumber"),
+            Email = reader.GetString("Email"),
+            ApartmentNumber = reader.GetString("ApartmentNumber")
+        });
+    }
+
+    return Results.Ok(list);
+});
+
+app.MapPost("/api/accounts/residents", async (
+    CreateResidentAccountRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.ResidentId) || string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
+    {
+        return Results.BadRequest(new { message = "Vui lòng chọn cư dân, nhập Tên đăng nhập và Mật khẩu." });
+    }
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    await using (var dupCmd = new MySqlConnector.MySqlCommand(
+        "SELECT COUNT(*) FROM Accounts WHERE Username = @username OR ResidentId = @resId;", connection))
+    {
+        dupCmd.Parameters.AddWithValue("@username", req.Username.Trim());
+        dupCmd.Parameters.AddWithValue("@resId", req.ResidentId.Trim());
+        var count = Convert.ToInt32(await dupCmd.ExecuteScalarAsync(token));
+        if (count > 0)
+        {
+            return Results.Conflict(new { message = "Tên đăng nhập đã tồn tại hoặc cư dân này đã có tài khoản." });
+        }
+    }
+
+    var accId = $"Acc-{Guid.NewGuid().ToString("N")[..6]}";
+    var passwordHash = BCrypt.Net.BCrypt.HashPassword(req.Password.Trim());
+
+    const string insertSql = """
+        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive)
+        VALUES (@id, @resId, @username, @hash, @email, 1);
+        """;
+
+    await using (var cmd = new MySqlConnector.MySqlCommand(insertSql, connection))
+    {
+        cmd.Parameters.AddWithValue("@id", accId);
+        cmd.Parameters.AddWithValue("@resId", req.ResidentId.Trim());
+        cmd.Parameters.AddWithValue("@username", req.Username.Trim());
+        cmd.Parameters.AddWithValue("@hash", passwordHash);
+        cmd.Parameters.AddWithValue("@email", (req.Email ?? "").Trim());
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+
+    const string auditSql = """
+        INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+        VALUES (@id, @actor, 'INSERT', 'Accounts', @recId, NULL, @newVal, @ip);
+        """;
+    await using (var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection))
+    {
+        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        auditCmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        auditCmd.Parameters.AddWithValue("@recId", accId);
+        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { req.ResidentId, req.Username, req.Email }));
+        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await auditCmd.ExecuteNonQueryAsync(token);
+    }
+
+    return Results.Ok(new { accountId = accId, message = $"Đã tạo tài khoản cư dân '{req.Username}' thành công!" });
+});
+
+app.MapPut("/api/accounts/residents/{id}", async (
+    string id,
+    UpdateResidentAccountRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Username))
+    {
+        return Results.BadRequest(new { message = "Tên đăng nhập không được để trống." });
+    }
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    string? residentId = null;
+    await using (var findCmd = new MySqlConnector.MySqlCommand("SELECT ResidentId FROM Accounts WHERE Id = @id LIMIT 1;", connection))
+    {
+        findCmd.Parameters.AddWithValue("@id", id);
+        var val = await findCmd.ExecuteScalarAsync(token);
+        if (val == null || val == DBNull.Value)
+            return Results.NotFound(new { message = "Không tìm thấy tài khoản cư dân." });
+        residentId = val.ToString();
+    }
+
+    var updateAccSql = string.IsNullOrWhiteSpace(req.NewPassword)
+        ? "UPDATE Accounts SET Username = @username, Email = @email WHERE Id = @id;"
+        : "UPDATE Accounts SET Username = @username, Email = @email, PasswordHash = @hash WHERE Id = @id;";
+
+    await using (var cmd = new MySqlConnector.MySqlCommand(updateAccSql, connection))
+    {
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@username", req.Username.Trim());
+        cmd.Parameters.AddWithValue("@email", (req.Email ?? "").Trim());
+        if (!string.IsNullOrWhiteSpace(req.NewPassword))
+            cmd.Parameters.AddWithValue("@hash", BCrypt.Net.BCrypt.HashPassword(req.NewPassword.Trim()));
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+
+    if (!string.IsNullOrWhiteSpace(residentId) && (!string.IsNullOrWhiteSpace(req.FullName) || !string.IsNullOrWhiteSpace(req.Phone)))
+    {
+        const string updateResSql = """
+            UPDATE Residents
+            SET FullName = COALESCE(NULLIF(@fullName, ''), FullName),
+                PhoneNumber = COALESCE(NULLIF(@phone, ''), PhoneNumber),
+                Email = COALESCE(NULLIF(@email, ''), Email)
+            WHERE Id = @resId;
+            """;
+        await using var resCmd = new MySqlConnector.MySqlCommand(updateResSql, connection);
+        resCmd.Parameters.AddWithValue("@resId", residentId);
+        resCmd.Parameters.AddWithValue("@fullName", (req.FullName ?? "").Trim());
+        resCmd.Parameters.AddWithValue("@phone", (req.Phone ?? "").Trim());
+        resCmd.Parameters.AddWithValue("@email", (req.Email ?? "").Trim());
+        await resCmd.ExecuteNonQueryAsync(token);
+    }
+
+    const string auditSql = """
+        INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+        VALUES (@id, @actor, 'UPDATE', 'Accounts', @recId, NULL, @newVal, @ip);
+        """;
+    await using (var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection))
+    {
+        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        auditCmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        auditCmd.Parameters.AddWithValue("@recId", id);
+        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { req.Username, req.Email, req.FullName, req.Phone, PasswordChanged = !string.IsNullOrWhiteSpace(req.NewPassword) }));
+        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await auditCmd.ExecuteNonQueryAsync(token);
+    }
+
+    return Results.Ok(new { message = $"Đã cập nhật tài khoản cư dân '{req.Username}' thành công!" });
+});
+
 app.MapPost("/api/accounts/staff", async (
     CreateStaffAccountRequest req,
     IConfiguration config,
@@ -1199,6 +1427,108 @@ app.MapPost("/api/rbac/actions", async (
     return Results.Ok(new { id = permId, name = req.PermName.Trim(), isAction = req.IsAction, message = $"Đã thêm quyền '{req.PermName.Trim()}' vào Ma trận!" });
 });
 
+app.MapDelete("/api/rbac/actions/{id}", async (
+    string id,
+    string? actorAccountId,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    var decodedId = Uri.UnescapeDataString(id);
+    CustomPermMeta? removedMeta = null;
+
+    lock (rbacLock)
+    {
+        removedMeta = customPermsCache.FirstOrDefault(p => string.Equals(p.Id, decodedId, StringComparison.OrdinalIgnoreCase));
+        if (removedMeta == null)
+        {
+            return Results.NotFound(new { message = "Không tìm thấy quyền tùy chỉnh để xóa (không thể xóa quyền mặc định của hệ thống)." });
+        }
+
+        customPermsCache.RemoveAll(p => string.Equals(p.Id, decodedId, StringComparison.OrdinalIgnoreCase));
+        File.WriteAllText(rbacCustomPermsPath, System.Text.Json.JsonSerializer.Serialize(customPermsCache));
+
+        rbacCache.Remove(decodedId);
+        File.WriteAllText(rbacFilePath, System.Text.Json.JsonSerializer.Serialize(rbacCache));
+    }
+
+    try
+    {
+        var connStr = config.GetConnectionString("SmartBuilding")!;
+        await using var connection = new MySqlConnector.MySqlConnection(connStr);
+        await connection.OpenAsync(token);
+
+        const string auditSql = """
+            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+            VALUES (@id, @actor, 'DELETE', 'Permissions', @recId, @oldVal, NULL, @ip);
+            """;
+        await using var cmd = new MySqlConnector.MySqlCommand(auditSql, connection);
+        cmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        cmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(actorAccountId) ? "Acc1" : actorAccountId);
+        cmd.Parameters.AddWithValue("@recId", decodedId);
+        cmd.Parameters.AddWithValue("@oldVal", System.Text.Json.JsonSerializer.Serialize(removedMeta));
+        cmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+    catch { }
+
+    return Results.Ok(new { message = $"Đã xóa quyền '{removedMeta.Name}' khỏi Ma trận phân quyền!" });
+});
+
+app.MapPut("/api/rbac/actions/{id}", async (
+    string id,
+    CreateCustomPermRequest req,
+    IConfiguration config,
+    HttpContext httpContext,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.PermName))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập Tên quyền mới!" });
+    }
+
+    var decodedId = Uri.UnescapeDataString(id);
+    CustomPermMeta? oldMeta = null;
+    CustomPermMeta? updatedMeta = null;
+
+    lock (rbacLock)
+    {
+        var idx = customPermsCache.FindIndex(p => string.Equals(p.Id, decodedId, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+        {
+            return Results.NotFound(new { message = "Không tìm thấy quyền tùy chỉnh để sửa (không thể sửa quyền mặc định của hệ thống)." });
+        }
+
+        oldMeta = customPermsCache[idx];
+        updatedMeta = new CustomPermMeta(oldMeta.Id, req.PermName.Trim(), req.IsAction);
+        customPermsCache[idx] = updatedMeta;
+        File.WriteAllText(rbacCustomPermsPath, System.Text.Json.JsonSerializer.Serialize(customPermsCache));
+    }
+
+    try
+    {
+        var connStr = config.GetConnectionString("SmartBuilding")!;
+        await using var connection = new MySqlConnector.MySqlConnection(connStr);
+        await connection.OpenAsync(token);
+
+        const string auditSql = """
+            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
+            VALUES (@id, @actor, 'UPDATE', 'Permissions', @recId, @oldVal, @newVal, @ip);
+            """;
+        await using var cmd = new MySqlConnector.MySqlCommand(auditSql, connection);
+        cmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
+        cmd.Parameters.AddWithValue("@actor", string.IsNullOrWhiteSpace(req.ActorAccountId) ? "Acc1" : req.ActorAccountId);
+        cmd.Parameters.AddWithValue("@recId", decodedId);
+        cmd.Parameters.AddWithValue("@oldVal", System.Text.Json.JsonSerializer.Serialize(oldMeta));
+        cmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(updatedMeta));
+        cmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
+        await cmd.ExecuteNonQueryAsync(token);
+    }
+    catch { }
+
+    return Results.Ok(new { id = updatedMeta.Id, name = updatedMeta.Name, isAction = updatedMeta.IsAction, message = $"Đã cập nhật quyền thành '{updatedMeta.Name}'!" });
+});
+
 app.MapGet("/api/rbac/roles", async (
     IConfiguration config,
     CancellationToken token) =>
@@ -1423,6 +1753,8 @@ app.Run();
 
 public record RbacToggleRequest(string ModuleId, string RoleCode, bool Allowed, string? ActorAccountId = null);
 public record CreateStaffAccountRequest(string Username, string Email, string Password, string RoleCode, string? ActorAccountId = null);
+public record CreateResidentAccountRequest(string ResidentId, string Username, string Email, string Password, string? ActorAccountId = null);
+public record UpdateResidentAccountRequest(string Username, string? Email = null, string? FullName = null, string? Phone = null, string? NewPassword = null, string? ActorAccountId = null);
 public record CreateRoleRequest(string? RoleCode, string RoleName, string? Description = null, List<string>? AssignedAccountIds = null, List<string>? InitialPermissions = null, string? ActorAccountId = null);
 public record CreateCustomPermRequest(string PermName, bool IsAction = true, string? ActorAccountId = null);
 public record CustomPermMeta(string Id, string Name, bool IsAction);

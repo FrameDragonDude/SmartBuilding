@@ -49,7 +49,7 @@ export default function App() {
   const [createParkingTrigger, setCreateParkingTrigger] = useState(false)
   const [createRoleTrigger, setCreateRoleTrigger] = useState(false)
   const [buildings, setBuildings] = useState<BuildingItem[]>(defaultBuildings)
-  const [selectedBuildingId, setSelectedBuildingId] = useState<string>('B1')
+  const [selectedBuildingId, setSelectedBuildingId] = useState<string>('All')
   const [allowedModules, setAllowedModules] = useState<string[]>(navigation.map((n) => n.id))
   const [customModules, setCustomModules] = useState<CustomPermItem[]>([])
 
@@ -107,7 +107,7 @@ export default function App() {
     return <LoginPage onLoginSuccess={setCurrentUser} />
   }
 
-  const selectedBuilding = buildings.find(b => b.id === selectedBuildingId) || buildings[0]
+  const selectedBuilding = selectedBuildingId === 'All' ? null : (buildings.find(b => b.id === selectedBuildingId) || buildings[0])
   const customModuleMatch = customModules.find((cm) => cm.id === active)
   const module =
     navigation.find((item) => item.id === active) ??
@@ -166,16 +166,16 @@ export default function App() {
               <h1>{module.label}</h1>
               <p>
                 {active === 'dashboard'
-                  ? `Tổng quan trạng thái vận hành khu phức hợp ${selectedBuilding?.name || 'Smart Building'}.`
+                  ? `Tổng quan trạng thái vận hành ${selectedBuilding ? selectedBuilding.name : `toàn bộ ${buildings.length} tòa nhà`}.`
                   : active === 'invoices'
-                  ? `Quản lý doanh thu, lập hóa đơn, đối soát sao kê và xử lý nợ quá hạn tại ${selectedBuilding?.name || 'khu căn hộ'}.`
+                  ? `Quản lý doanh thu, lập hóa đơn, đối soát sao kê và xử lý nợ quá hạn tại ${selectedBuilding?.name || `toàn bộ ${buildings.length} tòa nhà`}.`
                   : active === 'pricing'
-                  ? `Cấu hình định mức 04 dịch vụ vận hành cốt lõi, quy tắc ân hạn và chế tài tự động cho ${selectedBuilding?.name || 'tòa nhà'}.`
+                  ? `Cấu hình định mức 04 dịch vụ vận hành cốt lõi, quy tắc ân hạn và chế tài tự động cho ${selectedBuilding?.name || `toàn bộ ${buildings.length} tòa nhà`}.`
                   : active === 'amenities'
-                  ? `Quản lý tiện ích công cộng, khung giờ hoạt động và phê duyệt lịch đặt chỗ tại ${selectedBuilding?.name || 'tòa nhà'}.`
+                  ? `Quản lý tiện ích công cộng, khung giờ hoạt động và phê duyệt lịch đặt chỗ tại ${selectedBuilding?.name || `toàn bộ ${buildings.length} tòa nhà`}.`
                   : active === 'roles'
                   ? `Quản lý tài khoản nhân sự BQL, ma trận phân quyền động Dynamic RBAC và tra cứu vết kiểm toán Audit Trail.`
-                  : `Quản lý ${module.label.toLowerCase()} tại ${selectedBuilding?.name || 'Ruby Suites Residence'}.`}
+                  : `Quản lý ${module.label.toLowerCase()} tại ${selectedBuilding?.name || `toàn bộ ${buildings.length} tòa nhà`}.`}
               </p>
             </div>
             <div className="heading-actions">
@@ -203,7 +203,7 @@ export default function App() {
               </button>
             </div>
           ) : active === 'dashboard' ? (
-            <Dashboard query={query} buildingId={selectedBuildingId} />
+            <Dashboard query={query} buildingId={selectedBuildingId} onNavigate={setActive} />
           ) : active === 'residents' ? (
             <ResidentsPage
               query={query}

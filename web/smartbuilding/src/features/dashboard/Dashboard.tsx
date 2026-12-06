@@ -10,10 +10,11 @@ import {
   type InvoiceSummary
 } from '../../data/api'
 
-export function Dashboard({ query, buildingId }: { query: string; buildingId?: string }) {
+export function Dashboard({ query, buildingId, onNavigate }: { query: string; buildingId?: string; onNavigate?: (moduleId: string) => void }) {
   const [resMetrics, setResMetrics] = useState<ResidentSummaryMetrics | null>(null)
   const [complaints, setComplaints] = useState<ComplaintItem[]>([])
   const [invSummary, setInvSummary] = useState<InvoiceSummary | null>(null)
+  const [showAllComplaints, setShowAllComplaints] = useState(false)
 
   useEffect(() => {
     getResidentMetrics(buildingId)
@@ -36,8 +37,20 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
     : '96.8%'
 
   const paidAmountText = invSummary
-    ? `${(invSummary.paidAmount / 1000000000).toFixed(2)} tỷ`
+    ? invSummary.paidAmount >= 1_000_000_000
+      ? `${(invSummary.paidAmount / 1_000_000_000).toFixed(2)} tỷ`
+      : invSummary.paidAmount >= 1_000_000
+      ? `${(invSummary.paidAmount / 1_000_000).toFixed(1)} triệu`
+      : `${invSummary.paidAmount.toLocaleString('vi-VN')} đ`
     : defaultMetrics[1].value
+
+  const collectionRateText = invSummary && invSummary.totalAmount > 0
+    ? `${((invSummary.paidAmount / invSummary.totalAmount) * 100).toFixed(1)}% đã thu`
+    : '0% đã thu'
+
+  const maintenanceCount = resMetrics
+    ? Math.max(0, resMetrics.totalApartments - resMetrics.occupiedApartments - resMetrics.availableApartments)
+    : 0
 
   const technicalCount = complaints.length
     ? complaints.filter(c => c.status !== 'Resolved' && c.status !== 'Closed').length.toString()
@@ -49,14 +62,15 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
 
   const liveMetrics = [
     { icon: 'apartment', tone: 'blue', label: 'Tổng căn hộ', value: totalApartments, note: `${occupancyRate} đã lấp đầy`, trend: 'trending_up' },
-    { icon: 'payments', tone: 'green', label: 'Thu phí tháng 09', value: paidAmountText, note: '84,2% đã thu', trend: 'trending_up' },
+    { icon: 'payments', tone: 'green', label: 'Tổng đã thu', value: paidAmountText, note: collectionRateText, trend: 'trending_up' },
     { icon: 'engineering', tone: 'amber', label: 'Yêu cầu sự cố', value: technicalCount, note: `${technicalCount} đang xử lý`, trend: 'schedule' },
     { icon: 'warning', tone: 'red', label: 'Hóa đơn quá hạn', value: overdueCount, note: 'Theo dõi cước phát sinh', trend: 'priority_high' },
   ]
 
   // Live resident requests from database complaints
+  const visibleComplaints = showAllComplaints ? complaints : complaints.slice(0, 5)
   const liveRequests = complaints.length > 0
-    ? complaints.slice(0, 5).map(c => ({
+    ? visibleComplaints.map(c => ({
         unit: c.apartmentNumber ? `Căn ${c.apartmentNumber}` : 'Căn hộ',
         name: c.residentName || 'Cư dân',
         detail: c.title,
@@ -119,9 +133,9 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
             </div>
           </div>
           <div className="legend">
-            <span><i className="occupied" />Đang ở <b>{resMetrics ? resMetrics.occupiedApartments : '1.208'}</b></span>
-            <span><i className="available" />Còn trống <b>{resMetrics ? resMetrics.availableApartments : '28'}</b></span>
-            <span><i className="maintenance" />Bảo trì <b>12</b></span>
+            <span><i className="occupied" />Đang ở <b>{resMetrics ? resMetrics.occupiedApartments : '0'}</b></span>
+            <span><i className="available" />Còn trống <b>{resMetrics ? resMetrics.availableApartments : '0'}</b></span>
+            <span><i className="maintenance" />Bảo trì <b>{maintenanceCount}</b></span>
           </div>
         </article>
 
@@ -130,15 +144,26 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
           <span className="online"><i />TRỰC TUYẾN</span>
           <Node icon="dns" title="API Gateway Central" note="Kết nối MySQL ổn định (28 bảng)" rate="99,98%" />
           <Node icon="videocam" title="Hệ thống thẻ xe RFID" note="Đã đồng bộ cổng kiểm soát" rate="100%" />
-          <button className="link-button">Xem bảng điều khiển hệ thống <Icon name="arrow_forward" /></button>
+          <button className="link-button" onClick={() => onNavigate?.('roles')}>Xem phân quyền & nhật ký hệ thống <Icon name="arrow_forward" /></button>
         </article>
       </section>
 
       <section className="content-grid">
         <article className="panel">
-          <PanelTitle eyebrow="CƯ DÂN" title="Phản ánh & Yêu cầu từ Mobile" action="Xem tất cả" />
+          <PanelTitle
+            eyebrow="CƯ DÂN"
+            title={`Phản ánh & Yêu cầu từ Mobile (${complaints.length})`}
+            action={showAllComplaints ? 'Thu gọn' : `Xem tất cả (${complaints.length})`}
+            onAction={() => setShowAllComplaints(prev => !prev)}
+          />
           {filteredRequests.map((item, idx) => (
-            <div className="resident-row" key={`${item.unit}-${idx}`}>
+            <div
+              className="resident-row"
+              key={`${item.unit}-${idx}`}
+              style={{ cursor: onNavigate ? 'pointer' : 'default' }}
+              onClick={() => onNavigate?.('complaints')}
+              title="Bấm để mở trang Phản ánh & Nghiệm thu"
+            >
               <span className="resident-avatar">{item.name ? item.name[0] : 'C'}</span>
               <div>
                 <strong>{item.name}</strong>
@@ -153,6 +178,13 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
             </div>
           ))}
           {!filteredRequests.length && <p className="empty">Không tìm thấy yêu cầu phù hợp.</p>}
+          {onNavigate && complaints.length > 0 && (
+            <div style={{ marginTop: '10px', textAlign: 'right' }}>
+              <button className="link-button" onClick={() => onNavigate('complaints')}>
+                Mở trang Phản ánh & Nghiệm thu <Icon name="arrow_forward" />
+              </button>
+            </div>
+          )}
         </article>
 
         <article className="panel">
@@ -173,14 +205,20 @@ export function Dashboard({ query, buildingId }: { query: string; buildingId?: s
   )
 }
 
-function PanelTitle({ eyebrow, title, action }: { eyebrow: string; title: string; action?: string }) {
+function PanelTitle({ eyebrow, title, action, onAction }: { eyebrow: string; title: string; action?: string; onAction?: () => void }) {
   return (
     <div className="panel-title">
       <div>
         <span className="eyebrow">{eyebrow}</span>
         <h2>{title}</h2>
       </div>
-      {action ? <button className="link-button">{action} <Icon name="arrow_forward" /></button> : <button className="more"><Icon name="more_horiz" /></button>}
+      {action ? (
+        <button className="link-button" onClick={onAction}>
+          {action} <Icon name="arrow_forward" />
+        </button>
+      ) : (
+        <button className="more"><Icon name="more_horiz" /></button>
+      )}
     </div>
   )
 }

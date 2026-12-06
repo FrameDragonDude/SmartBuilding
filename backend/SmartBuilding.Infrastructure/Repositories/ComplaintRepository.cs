@@ -32,7 +32,8 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
             WHERE 1=1
             """;
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        if (hasBuildingFilter)
             sql += " AND b.Id = @BuildingId";
         if (!string.IsNullOrWhiteSpace(category) && category != "All")
             sql += " AND c.Category = @Category";
@@ -47,7 +48,7 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
         await connection.OpenAsync(cancellationToken);
         await using var command = new MySqlCommand(sql, connection);
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        if (hasBuildingFilter)
             command.Parameters.AddWithValue("@BuildingId", buildingId);
         if (!string.IsNullOrWhiteSpace(category) && category != "All")
             command.Parameters.AddWithValue("@Category", category);
@@ -102,14 +103,15 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
             WHERE 1=1
             """;
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        if (hasBuildingFilter)
             sql += " AND b.Id = @BuildingId";
 
         await using var connection = _connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
         await using var command = new MySqlCommand(sql, connection);
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        if (hasBuildingFilter)
             command.Parameters.AddWithValue("@BuildingId", buildingId);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);

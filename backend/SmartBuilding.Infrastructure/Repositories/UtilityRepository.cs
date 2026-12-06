@@ -24,7 +24,8 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
             WHERE 1=1
             """;
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        if (hasBuildingFilter)
             sql += " AND b.Id = @BuildingId";
         if (!string.IsNullOrWhiteSpace(meterType) && meterType != "All")
             sql += " AND m.MeterType = @MeterType";
@@ -37,7 +38,7 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
         await connection.OpenAsync(cancellationToken);
         await using var command = new MySqlCommand(sql, connection);
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        if (hasBuildingFilter)
             command.Parameters.AddWithValue("@BuildingId", buildingId);
         if (!string.IsNullOrWhiteSpace(meterType) && meterType != "All")
             command.Parameters.AddWithValue("@MeterType", meterType);
@@ -108,7 +109,8 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
             WHERE m.IsActive = 1
             """;
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        if (hasBuildingFilter)
             sql += " AND b.Id = @BuildingId";
         if (floorNumber.HasValue)
             sql += " AND f.FloorNumber = @FloorNumber";
@@ -126,7 +128,7 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
         command.Parameters.AddWithValue("@Month", month);
         command.Parameters.AddWithValue("@Year", year);
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        if (hasBuildingFilter)
             command.Parameters.AddWithValue("@BuildingId", buildingId);
         if (floorNumber.HasValue)
             command.Parameters.AddWithValue("@FloorNumber", floorNumber.Value);
@@ -203,10 +205,10 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
         var sql = """
             SELECT 
                 COUNT(m.Id) AS TotalMeters,
-                SUM(CASE WHEN m.MeterType = 'Electricity' THEN 1 ELSE 0 END) AS ElectricityMetersCount,
-                SUM(CASE WHEN m.MeterType = 'Water' THEN 1 ELSE 0 END) AS WaterMetersCount,
-                SUM(CASE WHEN u.Id IS NOT NULL THEN 1 ELSE 0 END) AS RecordedCount,
-                SUM(CASE WHEN u.Id IS NULL THEN 1 ELSE 0 END) AS PendingCount,
+                COALESCE(SUM(CASE WHEN m.MeterType = 'Electricity' THEN 1 ELSE 0 END), 0) AS ElectricityMetersCount,
+                COALESCE(SUM(CASE WHEN m.MeterType = 'Water' THEN 1 ELSE 0 END), 0) AS WaterMetersCount,
+                COALESCE(SUM(CASE WHEN u.Id IS NOT NULL THEN 1 ELSE 0 END), 0) AS RecordedCount,
+                COALESCE(SUM(CASE WHEN u.Id IS NULL THEN 1 ELSE 0 END), 0) AS PendingCount,
                 COALESCE(SUM(CASE WHEN m.MeterType = 'Electricity' THEN u.Consumption ELSE 0 END), 0) AS TotalElectricityKwh,
                 COALESCE(SUM(CASE WHEN m.MeterType = 'Water' THEN u.Consumption ELSE 0 END), 0) AS TotalWaterM3,
                 COALESCE(SUM(CASE WHEN u.CurrentReading < u.PreviousReading OR (m.MeterType = 'Electricity' AND u.Consumption > 600) OR (m.MeterType = 'Water' AND u.Consumption > 50) THEN 1 ELSE 0 END), 0) AS AnomalyAlertsCount
@@ -218,7 +220,8 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
             WHERE m.IsActive = 1
             """;
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        if (hasBuildingFilter)
             sql += " AND b.Id = @BuildingId";
 
         await using var connection = connectionFactory.CreateConnection();
@@ -227,7 +230,7 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
         command.Parameters.AddWithValue("@Month", month);
         command.Parameters.AddWithValue("@Year", year);
 
-        if (!string.IsNullOrWhiteSpace(buildingId))
+        if (hasBuildingFilter)
             command.Parameters.AddWithValue("@BuildingId", buildingId);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -361,17 +364,21 @@ public sealed class UtilityRepository(MySqlConnectionFactory connectionFactory) 
         await connection.OpenAsync(cancellationToken);
         
         // Kiểm tra xem đã ghi nhận đầy đủ chưa
-        const string checkSql = """
+        var hasBuildingFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+        var checkSql = """
             SELECT COUNT(*)
             FROM UtilityMeters m
             INNER JOIN Apartments a ON a.Id = m.ApartmentId
             INNER JOIN Floors f ON f.Id = a.FloorId
             LEFT JOIN UtilityUsages u ON u.MeterId = m.Id AND u.BillingMonth = @Month AND u.BillingYear = @Year
-            WHERE f.BuildingId = @BuildingId AND m.IsActive = 1 AND u.Id IS NULL;
+            WHERE m.IsActive = 1 AND u.Id IS NULL
             """;
+        if (hasBuildingFilter)
+            checkSql += " AND f.BuildingId = @BuildingId";
 
         await using var cmdCheck = new MySqlCommand(checkSql, connection);
-        cmdCheck.Parameters.AddWithValue("@BuildingId", buildingId);
+        if (hasBuildingFilter)
+            cmdCheck.Parameters.AddWithValue("@BuildingId", buildingId);
         cmdCheck.Parameters.AddWithValue("@Month", month);
         cmdCheck.Parameters.AddWithValue("@Year", year);
 

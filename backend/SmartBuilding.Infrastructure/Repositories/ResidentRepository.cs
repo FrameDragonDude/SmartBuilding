@@ -49,7 +49,12 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         CancellationToken cancellationToken)
     {
         const string sql = """
-            SELECT a.Id ApartmentId, a.ApartmentNumber, a.Status ApartmentStatus,
+            SELECT a.Id ApartmentId, a.ApartmentNumber,
+                   CASE
+                       WHEN a.Status = 'UnderMaintenance' THEN 'UnderMaintenance'
+                       WHEN r.Id IS NOT NULL THEN 'Occupied'
+                       ELSE 'Available'
+                   END AS ApartmentStatus,
                    r.Id ResidentId, r.FullName, r.PhoneNumber, r.Email, ah.ContractType
             FROM Apartments a
             JOIN Floors f ON f.Id = a.FloorId
@@ -57,7 +62,10 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             LEFT JOIN Residents r ON r.Id = ah.ResidentId
             WHERE (@search IS NULL OR @search = '' OR a.ApartmentNumber LIKE CONCAT('%', @search, '%')
                 OR r.FullName LIKE CONCAT('%', @search, '%') OR r.PhoneNumber LIKE CONCAT('%', @search, '%'))
-              AND (@status IS NULL OR @status = '' OR @status = 'All' OR a.Status = @status)
+              AND (@status IS NULL OR @status = '' OR @status = 'All'
+                OR (@status = 'UnderMaintenance' AND a.Status = 'UnderMaintenance')
+                OR (@status = 'Occupied' AND a.Status <> 'UnderMaintenance' AND r.Id IS NOT NULL)
+                OR (@status = 'Available' AND a.Status <> 'UnderMaintenance' AND r.Id IS NULL))
               AND (@contractType IS NULL OR @contractType = '' OR @contractType = 'All' OR ah.ContractType = @contractType)
               AND (@buildingId IS NULL OR @buildingId = '' OR @buildingId = 'All' OR f.BuildingId = @buildingId)
             ORDER BY a.ApartmentNumber LIMIT 200;
@@ -241,8 +249,8 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         const string sql = """
             SELECT 
                 COUNT(a.Id) AS TotalApartments,
-                COALESCE(SUM(CASE WHEN a.Status = 'Occupied' THEN 1 ELSE 0 END), 0) AS OccupiedApartments,
-                COALESCE(SUM(CASE WHEN a.Status = 'Available' THEN 1 ELSE 0 END), 0) AS AvailableApartments,
+                COALESCE(SUM(CASE WHEN a.Status <> 'UnderMaintenance' AND EXISTS (SELECT 1 FROM ApartmentHistories ah WHERE ah.ApartmentId = a.Id AND ah.IsCurrent = 1) THEN 1 ELSE 0 END), 0) AS OccupiedApartments,
+                COALESCE(SUM(CASE WHEN a.Status <> 'UnderMaintenance' AND NOT EXISTS (SELECT 1 FROM ApartmentHistories ah WHERE ah.ApartmentId = a.Id AND ah.IsCurrent = 1) THEN 1 ELSE 0 END), 0) AS AvailableApartments,
                 COALESCE((SELECT COUNT(DISTINCT ah2.ResidentId)
                           FROM ApartmentHistories ah2
                           JOIN Apartments a2 ON a2.Id = ah2.ApartmentId

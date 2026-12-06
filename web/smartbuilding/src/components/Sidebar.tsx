@@ -29,7 +29,8 @@ export function Sidebar({
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
-  const currentBuilding = buildings.find(b => b.id === selectedBuildingId) || buildings[0]
+  const isAllBuildings = selectedBuildingId === 'All'
+  const currentBuilding = isAllBuildings ? null : (buildings.find(b => b.id === selectedBuildingId) || buildings[0])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -69,7 +70,7 @@ export function Sidebar({
             <Icon name="domain" />
             <span>
               <small>Cụm vận hành ({buildings.length > 0 ? `${buildings.length} tòa` : 'Đang tải'})</small>
-              <strong>{currentBuilding?.name || 'Tòa Ruby Suites'}</strong>
+              <strong>{isAllBuildings ? 'Tất cả tòa nhà' : (currentBuilding?.name || 'Tất cả tòa nhà')}</strong>
             </span>
             <Icon name={dropdownOpen ? 'expand_less' : 'unfold_more'} />
           </button>

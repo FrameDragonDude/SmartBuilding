@@ -56,6 +56,126 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
 
+  void _showNotificationsSheet(BuildContext context, HomeState state) {
+    final homeData = state is HomeLoaded ? state.homeData : null;
+    final announcement = homeData?.announcement;
+    final invoice = homeData?.invoice;
+    final booking = homeData?.upcomingBooking;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Thông báo cư dân',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                if (announcement != null && announcement.title.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFEFF6FF),
+                      child: Icon(Icons.campaign, color: Color(0xFF2563EB)),
+                    ),
+                    title: Text(
+                      announcement.title,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      '${announcement.content}\n${announcement.date} • Hotline BQL: ${announcement.hotline}',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ),
+                if (invoice != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: invoice.status == 'Paid'
+                          ? const Color(0xFFECFDF5)
+                          : const Color(0xFFFFF7ED),
+                      child: Icon(
+                        Icons.receipt_long,
+                        color: invoice.status == 'Paid'
+                            ? const Color(0xFF16A34A)
+                            : const Color(0xFFEA580C),
+                      ),
+                    ),
+                    title: Text(
+                      'Hóa đơn T${invoice.billingMonth}/${invoice.billingYear} (${invoice.invoiceCode})',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      invoice.status == 'Paid'
+                          ? 'Đã thanh toán đầy đủ.'
+                          : 'Trạng thái: ${invoice.status}. Nhấn để xem chi tiết & thanh toán.',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedIndex = 1);
+                    },
+                  ),
+                if (booking != null && booking.amenityName.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFF0FDF4),
+                      child: Icon(Icons.event_available, color: Color(0xFF16A34A)),
+                    ),
+                    title: Text(
+                      'Lịch đặt tiện ích: ${booking.amenityName}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      '${booking.bookingDate} (${booking.startTime} - ${booking.endTime}) • ${booking.status}',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedIndex = 2);
+                    },
+                  ),
+                if ((announcement == null || announcement.title.isEmpty) &&
+                    invoice == null &&
+                    booking == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'Hiện chưa có thông báo mới từ Ban Quản Lý.',
+                        style: TextStyle(color: Colors.black54),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<Widget> screens = [
@@ -88,6 +208,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             appBar: CustomAppBar(
               title: title,
               subtitle: subtitle,
+              onNotificationTap: () => _showNotificationsSheet(context, state),
+              onProfileTap: () {
+                setState(() {
+                  _selectedIndex = 4;
+                });
+              },
             ),
             backgroundColor: AppColors.background,
             bottomNavigationBar: BottomBar(

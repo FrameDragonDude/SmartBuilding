@@ -899,9 +899,80 @@ export type AuditTrailItem = {
   timestamp: string
 }
 
+export type ResidentAccountItem = {
+  id: string
+  residentId: string
+  username: string
+  email: string
+  isActive: boolean
+  fullName: string
+  phone: string
+  residentType: string
+  apartmentCode: string
+  createdAt: string
+}
+
 export async function getStaffAccounts(): Promise<StaffAccountItem[]> {
   const res = await fetch(`${apiUrl}/accounts/staff`)
   if (!res.ok) throw new Error('Không thể tải danh sách nhân viên')
+  return res.json()
+}
+
+export type AvailableResidentForAccountItem = {
+  residentId: string
+  fullName: string
+  phoneNumber: string
+  email: string
+  apartmentNumber: string
+}
+
+export async function getAvailableResidentsForAccount(): Promise<AvailableResidentForAccountItem[]> {
+  const res = await fetch(`${apiUrl}/accounts/residents/available`)
+  if (!res.ok) throw new Error('Không thể tải danh sách cư dân chưa có tài khoản')
+  return res.json()
+}
+
+export async function createResidentAccount(payload: {
+  residentId: string
+  username: string
+  email: string
+  password: string
+  actorAccountId?: string
+}): Promise<{ accountId: string; message: string }> {
+  const res = await fetch(`${apiUrl}/accounts/residents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await res.json()
+  if (!res.ok) throw new Error(json.message || 'Lỗi tạo tài khoản cư dân')
+  return json
+}
+
+export async function updateResidentAccount(
+  id: string,
+  payload: {
+    username: string
+    email?: string
+    fullName?: string
+    phone?: string
+    newPassword?: string
+    actorAccountId?: string
+  }
+): Promise<{ message: string }> {
+  const res = await fetch(`${apiUrl}/accounts/residents/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await res.json()
+  if (!res.ok) throw new Error(json.message || 'Lỗi cập nhật tài khoản cư dân')
+  return json
+}
+
+export async function getResidentAccounts(): Promise<ResidentAccountItem[]> {
+  const res = await fetch(`${apiUrl}/accounts/residents`)
+  if (!res.ok) throw new Error('Không thể tải danh sách tài khoản cư dân')
   return res.json()
 }
 
@@ -1019,6 +1090,44 @@ export async function createCustomPermission(payload: {
       throw new Error('Backend chưa nạp API mới. Vui lòng tắt rồi chạy lại Backend (dotnet run)!')
     }
     throw new Error(json.message || 'Không thể thêm quyền mới')
+  }
+  return json
+}
+
+export async function updateCustomPermission(
+  id: string,
+  payload: {
+    permName: string
+    isAction?: boolean
+    actorAccountId?: string
+  }
+): Promise<{ id: string; name: string; isAction: boolean; message: string }> {
+  const res = await fetch(`${apiUrl}/rbac/actions/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(json.message || 'Không tìm thấy quyền để sửa (hoặc Backend chưa restart).')
+    }
+    throw new Error(json.message || 'Không thể cập nhật quyền')
+  }
+  return json
+}
+
+export async function deleteCustomPermission(id: string, actorAccountId?: string): Promise<{ message: string }> {
+  const query = actorAccountId ? `?actorAccountId=${encodeURIComponent(actorAccountId)}` : ''
+  const res = await fetch(`${apiUrl}/rbac/actions/${encodeURIComponent(id)}${query}`, {
+    method: 'DELETE'
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(json.message || 'Không tìm thấy quyền để xóa (hoặc Backend chưa restart).')
+    }
+    throw new Error(json.message || 'Không thể xóa quyền')
   }
   return json
 }
