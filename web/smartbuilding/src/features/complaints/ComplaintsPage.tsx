@@ -7,6 +7,7 @@ import {
   assignComplaint,
   resolveComplaint,
   updateComplaintStatus,
+  uploadImageFile,
   type ComplaintSummary,
   type ComplaintItem
 } from '../../data/api'
@@ -30,6 +31,7 @@ export function ComplaintsPage({ query, buildingId }: { query: string; buildingI
   const [resolvingItem, setResolvingItem] = useState<ComplaintItem | null>(null)
   const [resolvedImageUrl, setResolvedImageUrl] = useState('')
   const [resolutionNote, setResolutionNote] = useState('')
+  const [uploadingImage, setUploadingImage] = useState(false)
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [newApartmentId, setNewApartmentId] = useState('B1-F01-01')
@@ -546,17 +548,44 @@ export function ComplaintsPage({ query, buildingId }: { query: string; buildingI
 
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Ảnh chụp nghiệm thu sạch sẽ/đã sửa xong (URL/Camera) *
+                    Ảnh chụp nghiệm thu sạch sẽ/đã sửa xong *
                   </label>
-                  <input
-                    type="text"
-                    required
-                    className="mep-input"
-                    style={{ width: '100%' }}
-                    placeholder="https://images.unsplash.com/... hoặc dán link ảnh nghiệm thu"
-                    value={resolvedImageUrl}
-                    onChange={(e) => setResolvedImageUrl(e.target.value)}
-                  />
+                  <label style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    cursor: uploadingImage ? 'wait' : 'pointer'
+                  }}>
+                    <Icon name="upload" />
+                    {uploadingImage ? 'Đang tải ảnh lên...' : resolvedImageUrl ? 'Đổi ảnh nghiệm thu' : 'Chọn ảnh từ máy / Camera'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setUploadingImage(true)
+                        try {
+                          const url = await uploadImageFile(file, 'complaints')
+                          setResolvedImageUrl(url)
+                          showToast('Đã tải ảnh nghiệm thu lên thành công!')
+                        } catch (err: any) {
+                          showToast(err.message || 'Lỗi tải ảnh lên', 'error')
+                        } finally {
+                          setUploadingImage(false)
+                        }
+                      }}
+                    />
+                  </label>
                 </div>
 
                 {resolvedImageUrl && (
@@ -683,16 +712,49 @@ export function ComplaintsPage({ query, buildingId }: { query: string; buildingI
 
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Ảnh chụp hiện trường (URL):
+                    Ảnh chụp hiện trường (tùy chọn):
                   </label>
-                  <input
-                    type="text"
-                    className="mep-input"
-                    style={{ width: '100%' }}
-                    placeholder="https://..."
-                    value={newAttachedImageUrl}
-                    onChange={(e) => setNewAttachedImageUrl(e.target.value)}
-                  />
+                  <label style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    cursor: uploadingImage ? 'wait' : 'pointer'
+                  }}>
+                    <Icon name="upload" />
+                    {uploadingImage ? 'Đang tải ảnh lên...' : newAttachedImageUrl ? 'Đổi ảnh hiện trường' : 'Chọn ảnh từ máy'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setUploadingImage(true)
+                        try {
+                          const url = await uploadImageFile(file, 'complaints')
+                          setNewAttachedImageUrl(url)
+                          showToast('Đã tải ảnh hiện trường lên thành công!')
+                        } catch (err: any) {
+                          showToast(err.message || 'Lỗi tải ảnh lên', 'error')
+                        } finally {
+                          setUploadingImage(false)
+                        }
+                      }}
+                    />
+                  </label>
+                  {newAttachedImageUrl && (
+                    <div style={{ marginTop: '8px', textAlign: 'center' }}>
+                      <img src={newAttachedImageUrl} alt="Ảnh hiện trường" style={{ maxWidth: '100%', maxHeight: '140px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="modal-footer">

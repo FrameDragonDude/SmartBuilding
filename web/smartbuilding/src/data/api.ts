@@ -1182,4 +1182,21 @@ export async function toggleRbacPermission(
   return json
 }
 
+export async function uploadImageFile(file: File, folder: 'uploads' | 'complaints' | 'meters' | 'docs' | 'vehicles' = 'uploads'): Promise<string> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(`${apiUrl}/upload?folder=${encodeURIComponent(folder)}`, {
+    method: 'POST',
+    body: form
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('Backend chưa nạp API /api/upload. Hãy dừng và chạy lại dotnet run!')
+    }
+    throw new Error(json.message || `Không thể tải ảnh lên máy chủ (HTTP ${res.status})`)
+  }
+  return json.url as string
+}
+
 

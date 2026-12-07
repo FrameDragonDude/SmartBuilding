@@ -261,7 +261,7 @@ export function AmenitiesPage({ query = '' }: Props) {
           {amenities.map(a => (
             <div key={a.id} className="amenity-card">
               <div className="amenity-card-img-wrapper">
-                <img src={a.imageUrl || 'https://storage.bms.vn/amenities/hall.jpg'} alt={a.name} className="amenity-card-img" />
+                <img src={a.imageUrl || 'http://localhost:5169/storage/amenities/hall.jpg'} alt={a.name} className="amenity-card-img" />
                 <span className={`amenity-card-badge ${a.isActive ? 'active' : 'inactive'}`}>
                   {a.isActive ? 'Đang mở cửa' : 'Bảo trì'}
                 </span>

@@ -640,14 +640,25 @@ export function ResidentsPage({
                 ) : (
                   <div className="item-list">
                     {residentDetail.documents.map((d) => (
-                      <div className="mini-card" key={d.id}>
-                        <div>
-                          <strong>{d.documentType === 'CCCD_Front' ? 'CCCD Mặt trước' : d.documentType === 'CCCD_Back' ? 'CCCD Mặt sau' : d.documentType}</strong>
-                          <small>Nơi cấp: {d.issuedPlace || 'Cục QLHC'}</small>
+                      <div className="mini-card" key={d.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <strong>{d.documentType === 'CCCD_Front' ? 'CCCD Mặt trước' : d.documentType === 'CCCD_Back' ? 'CCCD Mặt sau' : d.documentType}</strong>
+                            <small style={{ display: 'block' }}>Nơi cấp: {d.issuedPlace || 'Cục QLHC'}</small>
+                          </div>
+                          <span className={`badge ${d.verificationStatus === 'Approved' ? 'green' : 'amber'}`}>
+                            {d.verificationStatus === 'Approved' ? 'Đã duyệt' : 'Chờ duyệt'}
+                          </span>
                         </div>
-                        <span className={`badge ${d.verificationStatus === 'Approved' ? 'green' : 'amber'}`}>
-                          {d.verificationStatus === 'Approved' ? 'Đã duyệt' : 'Chờ duyệt'}
-                        </span>
+                        {d.attachmentUrl && (
+                          <a href={d.attachmentUrl} target="_blank" rel="noreferrer" title="Nhấn để xem ảnh giấy tờ kích thước đầy đủ">
+                            <img
+                              src={d.attachmentUrl}
+                              alt={d.documentType}
+                              style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                            />
+                          </a>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -703,8 +714,14 @@ export function ResidentsPage({
                   <span>Hồ sơ CCCD đối soát</span>
                   <b><Icon name="verified" /> Trùng khớp 100% (Doc1)</b>
                   <div className="documents">
-                    <div><Icon name="badge" /><small>CCCD mặt trước</small></div>
-                    <div><Icon name="badge" /><small>CCCD mặt sau</small></div>
+                    <a href="http://localhost:5169/storage/docs/cccd_01_f.jpg" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                      <img src="http://localhost:5169/storage/docs/cccd_01_f.jpg" alt="CCCD mặt trước" style={{ width: '100%', height: '64px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                      <small>CCCD mặt trước</small>
+                    </a>
+                    <a href="http://localhost:5169/storage/docs/cccd_01_b.jpg" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                      <img src="http://localhost:5169/storage/docs/cccd_01_b.jpg" alt="CCCD mặt sau" style={{ width: '100%', height: '64px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                      <small>CCCD mặt sau</small>
+                    </a>
                   </div>
                   <small>Số CCCD: 079095001234 (Cục CSQLHC về TTXH)</small>
                 </div>

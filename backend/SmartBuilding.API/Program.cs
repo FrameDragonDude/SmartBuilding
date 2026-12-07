@@ -15,6 +15,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 builder.Services.AddInfrastructure(connectionString);
 var app = builder.Build();
 app.UseCors();
+app.UseStaticFiles();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
 // Ensure sample apartments, floors and data exist for all 8 buildings
@@ -1748,6 +1749,45 @@ app.MapPost("/api/rbac/toggle", async (
 // SYSTEM
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+
+app.MapPost("/api/upload", async (
+    string? folder,
+    IWebHostEnvironment env,
+    HttpRequest request,
+    CancellationToken token) =>
+{
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { message = "Yêu cầu phải là multipart/form-data." });
+
+    var form = await request.ReadFormAsync(token);
+    var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+    if (file == null || file.Length == 0)
+        return Results.BadRequest(new { message = "Vui lòng chọn tệp ảnh hợp lệ." });
+
+    var safeFolder = (folder ?? "uploads").Trim().ToLowerInvariant();
+    if (safeFolder is not ("uploads" or "complaints" or "meters" or "docs" or "vehicles"))
+        safeFolder = "uploads";
+
+    var webRoot = string.IsNullOrWhiteSpace(env.WebRootPath)
+        ? Path.Combine(env.ContentRootPath, "wwwroot")
+        : env.WebRootPath;
+
+    var targetDir = Path.Combine(webRoot, "storage", safeFolder);
+    Directory.CreateDirectory(targetDir);
+
+    var ext = Path.GetExtension(file.FileName);
+    if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
+    var fileName = $"{Guid.NewGuid():N}{ext}";
+    var fullPath = Path.Combine(targetDir, fileName);
+
+    await using (var stream = File.Create(fullPath))
+    {
+        await file.CopyToAsync(stream, token);
+    }
+
+    var url = $"{request.Scheme}://{request.Host}/storage/{safeFolder}/{fileName}";
+    return Results.Ok(new { url });
+}).DisableAntiforgery();
 
 app.Run();
 

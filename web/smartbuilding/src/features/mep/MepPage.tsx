@@ -6,6 +6,7 @@ import {
   recordUtilityReading,
   registerUtilityMeter,
   lockUtilityCycle,
+  uploadImageFile,
   type UtilitySummary,
   type UtilityUsageItem
 } from '../../data/api'
@@ -29,6 +30,7 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
   // Modal Proof Photo
   const [proofModalItem, setProofModalItem] = useState<UtilityUsageItem | null>(null)
   const [proofUrlInput, setProofUrlInput] = useState('')
+  const [uploadingProof, setUploadingProof] = useState(false)
 
   // Modal Register Meter
   const [isRegisterOpen, setIsRegisterOpen] = useState(false)
@@ -498,16 +500,44 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
 
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                  Đường dẫn ảnh chứng thực (URL):
+                  Chọn ảnh mặt số công tơ từ máy:
                 </label>
-                <input
-                  type="text"
-                  className="mep-input"
-                  style={{ width: '100%' }}
-                  placeholder="https://... hoặc dán link ảnh chụp camera"
-                  value={proofUrlInput}
-                  onChange={(e) => setProofUrlInput(e.target.value)}
-                />
+                <label style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '9px 16px',
+                  borderRadius: '8px',
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  border: '1px solid #bfdbfe',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: uploadingProof ? 'wait' : 'pointer'
+                }}>
+                  <Icon name="upload" />
+                  {uploadingProof ? 'Đang tải ảnh lên...' : proofUrlInput ? 'Đổi ảnh công tơ' : 'Chọn ảnh từ máy'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingProof}
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      setUploadingProof(true)
+                      try {
+                        const url = await uploadImageFile(file, 'meters')
+                        setProofUrlInput(url)
+                        showToast('Đã tải ảnh công tơ lên thành công!')
+                      } catch (err: any) {
+                        showToast(err.message || 'Lỗi tải ảnh lên', 'error')
+                      } finally {
+                        setUploadingProof(false)
+                      }
+                    }}
+                  />
+                </label>
               </div>
             </div>
             <div className="modal-footer">

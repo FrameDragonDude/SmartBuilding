@@ -11,6 +11,24 @@ public static class DatabaseSeeder
             await using var connection = new MySqlConnection(connectionString);
             await connection.OpenAsync(cancellationToken);
 
+            // Always migrate any legacy placeholder storage.bms.vn URLs to local static storage
+            const string migrateUrlsSql = """
+                UPDATE Amenities SET ImageUrl = REPLACE(ImageUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE ImageUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE Residents SET AvatarUrl = REPLACE(AvatarUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE AvatarUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE ApartmentHistories SET ContractFileUrl = REPLACE(ContractFileUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE ContractFileUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE ResidentDocuments SET AttachmentUrl = REPLACE(AttachmentUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE AttachmentUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE Vehicles SET RegistrationPaperUrl = REPLACE(RegistrationPaperUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE RegistrationPaperUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE Vehicles SET VehicleImageUrl = REPLACE(VehicleImageUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE VehicleImageUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE UtilityUsages SET ProofImageUrl = REPLACE(ProofImageUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE ProofImageUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE Payments SET ProofReceiptUrl = REPLACE(ProofReceiptUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE ProofReceiptUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE ComplaintRequests SET AttachedImageUrl = REPLACE(AttachedImageUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE AttachedImageUrl LIKE 'https://storage.bms.vn/%';
+                UPDATE ComplaintRequests SET ResolvedImageUrl = REPLACE(ResolvedImageUrl, 'https://storage.bms.vn/', 'http://localhost:5169/storage/') WHERE ResolvedImageUrl LIKE 'https://storage.bms.vn/%';
+                """;
+            await using (var migrateCmd = new MySqlCommand(migrateUrlsSql, connection))
+            {
+                await migrateCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
             // Check if apartments for B2 exist
             const string checkSql = "SELECT COUNT(*) FROM Apartments WHERE Id LIKE 'B2-%';";
             await using var checkCmd = new MySqlCommand(checkSql, connection);
@@ -162,51 +180,51 @@ public static class DatabaseSeeder
 
                 -- 3. RESIDENTS CHO CÁC TÒA KHÁC
                 INSERT IGNORE INTO Residents (Id, FullName, IdentityCardNumber, PhoneNumber, Email, DateOfBirth, Gender, AvatarUrl) VALUES 
-                    ('Res20', 'Trần Minh Hoàng',   '079092008811', '0908112233', 'hoang.tran@gmail.com',   '1987-04-12', 'Nam', 'https://storage.bms.vn/avatars/res20.jpg'),
-                    ('Res21', 'Nguyễn Thúy Nga',   '079194009922', '0919223344', 'nga.nguyen@gmail.com',   '1991-09-25', 'Nữ',  'https://storage.bms.vn/avatars/res21.jpg'),
-                    ('Res22', 'Lê Anh Tuấn',       '079085001133', '0928334455', 'tuan.le@fpt.vn',         '1984-12-05', 'Nam', 'https://storage.bms.vn/avatars/res22.jpg'),
-                    ('Res23', 'Phạm Quỳnh Chi',    '079196002244', '0937445566', 'chi.pham@yahoo.com',     '1993-07-18', 'Nữ',  'https://storage.bms.vn/avatars/res23.jpg'),
-                    ('Res24', 'Đặng Quốc Huy',     '079089003355', '0946556677', 'huy.dang@gmail.com',     '1989-11-20', 'Nam', 'https://storage.bms.vn/avatars/res24.jpg'),
-                    ('Res25', 'Vũ Mai Hương',      '079192004466', '0955667788', 'huong.vu@gmail.com',     '1996-03-14', 'Nữ',  'https://storage.bms.vn/avatars/res25.jpg'),
-                    ('Res26', 'Hoàng Gia Bảo',     '079098005577', '0964778899', 'bao.hoang@tech.vn',      '1990-08-30', 'Nam', 'https://storage.bms.vn/avatars/res26.jpg'),
-                    ('Res27', 'Bùi Kim Ngân',      '079195006688', '0973889900', 'ngan.bui@gmail.com',     '1994-01-22', 'Nữ',  'https://storage.bms.vn/avatars/res27.jpg'),
-                    ('Res28', 'Dương Thế Vinh',    '079087007799', '0982990011', 'vinh.duong@gmail.com',    '1985-06-16', 'Nam', 'https://storage.bms.vn/avatars/res28.jpg'),
-                    ('Res29', 'Ngô Diễm My',       '079193008800', '0991001122', 'my.ngo@gmail.com',       '1995-10-08', 'Nữ',  'https://storage.bms.vn/avatars/res29.jpg'),
-                    ('Res30', 'Lý Tấn Phát',       '079096009911', '0902113355', 'phat.ly@gmail.com',      '1988-02-17', 'Nam', 'https://storage.bms.vn/avatars/res30.jpg'),
-                    ('Res31', 'Đỗ Lan Anh',        '079197001122', '0913224466', 'lananh.do@gmail.com',    '1992-05-29', 'Nữ',  'https://storage.bms.vn/avatars/res31.jpg'),
-                    ('Res32', 'Chu Đình Trọng',    '079084002233', '0924335577', 'trong.chu@gmail.com',    '1983-10-10', 'Nam', 'https://storage.bms.vn/avatars/res32.jpg'),
-                    ('Res33', 'Mai Phương Thảo',   '079191003344', '0935446688', 'thao.mai@gmail.com',     '1997-12-03', 'Nữ',  'https://storage.bms.vn/avatars/res33.jpg');
+                    ('Res20', 'Trần Minh Hoàng',   '079092008811', '0908112233', 'hoang.tran@gmail.com',   '1987-04-12', 'Nam', 'http://localhost:5169/storage/avatars/res20.jpg'),
+                    ('Res21', 'Nguyễn Thúy Nga',   '079194009922', '0919223344', 'nga.nguyen@gmail.com',   '1991-09-25', 'Nữ',  'http://localhost:5169/storage/avatars/res21.jpg'),
+                    ('Res22', 'Lê Anh Tuấn',       '079085001133', '0928334455', 'tuan.le@fpt.vn',         '1984-12-05', 'Nam', 'http://localhost:5169/storage/avatars/res22.jpg'),
+                    ('Res23', 'Phạm Quỳnh Chi',    '079196002244', '0937445566', 'chi.pham@yahoo.com',     '1993-07-18', 'Nữ',  'http://localhost:5169/storage/avatars/res23.jpg'),
+                    ('Res24', 'Đặng Quốc Huy',     '079089003355', '0946556677', 'huy.dang@gmail.com',     '1989-11-20', 'Nam', 'http://localhost:5169/storage/avatars/res24.jpg'),
+                    ('Res25', 'Vũ Mai Hương',      '079192004466', '0955667788', 'huong.vu@gmail.com',     '1996-03-14', 'Nữ',  'http://localhost:5169/storage/avatars/res25.jpg'),
+                    ('Res26', 'Hoàng Gia Bảo',     '079098005577', '0964778899', 'bao.hoang@tech.vn',      '1990-08-30', 'Nam', 'http://localhost:5169/storage/avatars/res26.jpg'),
+                    ('Res27', 'Bùi Kim Ngân',      '079195006688', '0973889900', 'ngan.bui@gmail.com',     '1994-01-22', 'Nữ',  'http://localhost:5169/storage/avatars/res27.jpg'),
+                    ('Res28', 'Dương Thế Vinh',    '079087007799', '0982990011', 'vinh.duong@gmail.com',    '1985-06-16', 'Nam', 'http://localhost:5169/storage/avatars/res28.jpg'),
+                    ('Res29', 'Ngô Diễm My',       '079193008800', '0991001122', 'my.ngo@gmail.com',       '1995-10-08', 'Nữ',  'http://localhost:5169/storage/avatars/res29.jpg'),
+                    ('Res30', 'Lý Tấn Phát',       '079096009911', '0902113355', 'phat.ly@gmail.com',      '1988-02-17', 'Nam', 'http://localhost:5169/storage/avatars/res30.jpg'),
+                    ('Res31', 'Đỗ Lan Anh',        '079197001122', '0913224466', 'lananh.do@gmail.com',    '1992-05-29', 'Nữ',  'http://localhost:5169/storage/avatars/res31.jpg'),
+                    ('Res32', 'Chu Đình Trọng',    '079084002233', '0924335577', 'trong.chu@gmail.com',    '1983-10-10', 'Nam', 'http://localhost:5169/storage/avatars/res32.jpg'),
+                    ('Res33', 'Mai Phương Thảo',   '079191003344', '0935446688', 'thao.mai@gmail.com',     '1997-12-03', 'Nữ',  'http://localhost:5169/storage/avatars/res33.jpg');
 
                 -- 4. APARTMENT HISTORIES (HỢP ĐỒNG)
                 INSERT IGNORE INTO ApartmentHistories (Id, ApartmentId, ResidentId, ContractType, StartDate, EndDate, ContractFileUrl, IsCurrent) VALUES 
-                    ('AH-B2-01', 'B2-F01-01', 'Res20', 'Owner',  '2024-01-01', NULL, 'https://storage.bms.vn/contracts/b2_01.pdf', 1),
-                    ('AH-B2-02', 'B2-F01-02', 'Res21', 'Tenant', '2024-03-01', '2026-03-01', 'https://storage.bms.vn/contracts/b2_02.pdf', 1),
-                    ('AH-B2-04', 'B2-F02-01', 'Res22', 'Owner',  '2023-09-15', NULL, 'https://storage.bms.vn/contracts/b2_03.pdf', 1),
-                    ('AH-B3-01', 'B3-F02-01', 'Res23', 'Tenant', '2024-06-01', '2026-06-01', 'https://storage.bms.vn/contracts/b3_01.pdf', 1),
-                    ('AH-B3-02', 'B3-F02-02', 'Res24', 'Owner',  '2023-11-20', NULL, 'https://storage.bms.vn/contracts/b3_02.pdf', 1),
-                    ('AH-B4-01', 'B4-F01-01', 'Res25', 'Owner',  '2024-02-10', NULL, 'https://storage.bms.vn/contracts/b4_01.pdf', 1),
-                    ('AH-B4-02', 'B4-F01-02', 'Res26', 'Tenant', '2024-05-15', '2026-05-15', 'https://storage.bms.vn/contracts/b4_02.pdf', 1),
-                    ('AH-B5-01', 'B5-F01-01', 'Res27', 'Owner',  '2023-10-05', NULL, 'https://storage.bms.vn/contracts/b5_01.pdf', 1),
-                    ('AH-B5-02', 'B5-F01-02', 'Res28', 'Tenant', '2024-04-01', '2026-04-01', 'https://storage.bms.vn/contracts/b5_02.pdf', 1),
-                    ('AH-B6-01', 'B6-F01-01', 'Res29', 'Owner',  '2024-01-15', NULL, 'https://storage.bms.vn/contracts/b6_01.pdf', 1),
-                    ('AH-B6-02', 'B6-F01-02', 'Res30', 'Tenant', '2024-07-01', '2026-07-01', 'https://storage.bms.vn/contracts/b6_02.pdf', 1),
-                    ('AH-B7-01', 'B7-F01-01', 'Res31', 'Owner',  '2023-12-01', NULL, 'https://storage.bms.vn/contracts/b7_01.pdf', 1),
-                    ('AH-B7-02', 'B7-F01-02', 'Res32', 'Tenant', '2024-08-10', '2026-08-10', 'https://storage.bms.vn/contracts/b7_02.pdf', 1),
-                    ('AH-B8-01', 'B8-F01-01', 'Res33', 'Owner',  '2024-03-20', NULL, 'https://storage.bms.vn/contracts/b8_01.pdf', 1);
+                    ('AH-B2-01', 'B2-F01-01', 'Res20', 'Owner',  '2024-01-01', NULL, 'http://localhost:5169/storage/contracts/b2_01.pdf', 1),
+                    ('AH-B2-02', 'B2-F01-02', 'Res21', 'Tenant', '2024-03-01', '2026-03-01', 'http://localhost:5169/storage/contracts/b2_02.pdf', 1),
+                    ('AH-B2-04', 'B2-F02-01', 'Res22', 'Owner',  '2023-09-15', NULL, 'http://localhost:5169/storage/contracts/b2_03.pdf', 1),
+                    ('AH-B3-01', 'B3-F02-01', 'Res23', 'Tenant', '2024-06-01', '2026-06-01', 'http://localhost:5169/storage/contracts/b3_01.pdf', 1),
+                    ('AH-B3-02', 'B3-F02-02', 'Res24', 'Owner',  '2023-11-20', NULL, 'http://localhost:5169/storage/contracts/b3_02.pdf', 1),
+                    ('AH-B4-01', 'B4-F01-01', 'Res25', 'Owner',  '2024-02-10', NULL, 'http://localhost:5169/storage/contracts/b4_01.pdf', 1),
+                    ('AH-B4-02', 'B4-F01-02', 'Res26', 'Tenant', '2024-05-15', '2026-05-15', 'http://localhost:5169/storage/contracts/b4_02.pdf', 1),
+                    ('AH-B5-01', 'B5-F01-01', 'Res27', 'Owner',  '2023-10-05', NULL, 'http://localhost:5169/storage/contracts/b5_01.pdf', 1),
+                    ('AH-B5-02', 'B5-F01-02', 'Res28', 'Tenant', '2024-04-01', '2026-04-01', 'http://localhost:5169/storage/contracts/b5_02.pdf', 1),
+                    ('AH-B6-01', 'B6-F01-01', 'Res29', 'Owner',  '2024-01-15', NULL, 'http://localhost:5169/storage/contracts/b6_01.pdf', 1),
+                    ('AH-B6-02', 'B6-F01-02', 'Res30', 'Tenant', '2024-07-01', '2026-07-01', 'http://localhost:5169/storage/contracts/b6_02.pdf', 1),
+                    ('AH-B7-01', 'B7-F01-01', 'Res31', 'Owner',  '2023-12-01', NULL, 'http://localhost:5169/storage/contracts/b7_01.pdf', 1),
+                    ('AH-B7-02', 'B7-F01-02', 'Res32', 'Tenant', '2024-08-10', '2026-08-10', 'http://localhost:5169/storage/contracts/b7_02.pdf', 1),
+                    ('AH-B8-01', 'B8-F01-01', 'Res33', 'Owner',  '2024-03-20', NULL, 'http://localhost:5169/storage/contracts/b8_01.pdf', 1);
 
                 -- 5. VEHICLES CHO CÁC TÒA KHÁC
                 INSERT IGNORE INTO Vehicles (Id, ResidentId, ApartmentId, VehicleType, LicensePlate, RfidCardCode, Brand, RegistrationPaperUrl, VehicleImageUrl, IsActive) VALUES 
-                    ('OT-079092008811-51H99881', 'Res20', 'B2-F01-01', 'Car',       '51H-998.81', 'RFID-CAR-B201', 'Audi A4',         'https://storage.bms.vn/cavet/ot_b201.jpg', 'https://storage.bms.vn/vehicles/ot_b201.jpg', 1),
-                    ('XM-079194009922-59K12233', 'Res21', 'B2-F01-02', 'Motorbike', '59K1-223.34', 'RFID-MB-B202',  'Honda Lead',      'https://storage.bms.vn/cavet/xm_b202.jpg', 'https://storage.bms.vn/vehicles/xm_b202.jpg', 1),
-                    ('OT-079085001133-51A33445', 'Res22', 'B2-F02-01', 'Car',       '51A-334.45', 'RFID-CAR-B203', 'BMW X3',          'https://storage.bms.vn/cavet/ot_b203.jpg', 'https://storage.bms.vn/vehicles/ot_b203.jpg', 1),
-                    ('XM-079196002244-59T55667', 'Res23', 'B3-F02-01', 'Motorbike', '59T1-556.67', 'RFID-MB-B301',  'Yamaha Grande',   'https://storage.bms.vn/cavet/xm_b301.jpg', 'https://storage.bms.vn/vehicles/xm_b301.jpg', 1),
-                    ('OT-079089003355-51K77889', 'Res24', 'B3-F02-02', 'Car',       '51K-778.89', 'RFID-CAR-B302', 'Hyundai SantaFe', 'https://storage.bms.vn/cavet/ot_b302.jpg', 'https://storage.bms.vn/vehicles/ot_b302.jpg', 1),
-                    ('OT-079098005577-51L11223', 'Res26', 'B4-F01-02', 'Car',       '51L-112.23', 'RFID-CAR-B401', 'Porsche Macan',   'https://storage.bms.vn/cavet/ot_b401.jpg', 'https://storage.bms.vn/vehicles/ot_b401.jpg', 1),
-                    ('XM-079192004466-59X44556', 'Res25', 'B4-F01-01', 'Motorbike', '59X2-445.56', 'RFID-MB-B402',  'Honda SH 350i',   'https://storage.bms.vn/cavet/xm_b402.jpg', 'https://storage.bms.vn/vehicles/xm_b402.jpg', 1),
-                    ('OT-079087007799-51E99001', 'Res28', 'B5-F01-02', 'Car',       '51E-990.01', 'RFID-CAR-B501', 'VinFast VF9',     'https://storage.bms.vn/cavet/ot_b501.jpg', 'https://storage.bms.vn/vehicles/ot_b501.jpg', 1),
-                    ('XM-079096009911-59B77889', 'Res30', 'B6-F01-02', 'Motorbike', '59B3-778.89', 'RFID-MB-B601',  'Honda AirBlade',  'https://storage.bms.vn/cavet/xm_b601.jpg', 'https://storage.bms.vn/vehicles/xm_b601.jpg', 1),
-                    ('OT-079084002233-51G66778', 'Res32', 'B7-F01-02', 'Car',       '51G-667.78', 'RFID-CAR-B701', 'Mazda 3',         'https://storage.bms.vn/cavet/ot_b701.jpg', 'https://storage.bms.vn/vehicles/ot_b701.jpg', 1),
-                    ('OT-079191003344-51K88990', 'Res33', 'B8-F01-01', 'Car',       '51K-889.90', 'RFID-CAR-B801', 'Lexus RX350',     'https://storage.bms.vn/cavet/ot_b801.jpg', 'https://storage.bms.vn/vehicles/ot_b801.jpg', 1);
+                    ('OT-079092008811-51H99881', 'Res20', 'B2-F01-01', 'Car',       '51H-998.81', 'RFID-CAR-B201', 'Audi A4',         'http://localhost:5169/storage/cavet/ot_b201.jpg', 'http://localhost:5169/storage/vehicles/ot_b201.jpg', 1),
+                    ('XM-079194009922-59K12233', 'Res21', 'B2-F01-02', 'Motorbike', '59K1-223.34', 'RFID-MB-B202',  'Honda Lead',      'http://localhost:5169/storage/cavet/xm_b202.jpg', 'http://localhost:5169/storage/vehicles/xm_b202.jpg', 1),
+                    ('OT-079085001133-51A33445', 'Res22', 'B2-F02-01', 'Car',       '51A-334.45', 'RFID-CAR-B203', 'BMW X3',          'http://localhost:5169/storage/cavet/ot_b203.jpg', 'http://localhost:5169/storage/vehicles/ot_b203.jpg', 1),
+                    ('XM-079196002244-59T55667', 'Res23', 'B3-F02-01', 'Motorbike', '59T1-556.67', 'RFID-MB-B301',  'Yamaha Grande',   'http://localhost:5169/storage/cavet/xm_b301.jpg', 'http://localhost:5169/storage/vehicles/xm_b301.jpg', 1),
+                    ('OT-079089003355-51K77889', 'Res24', 'B3-F02-02', 'Car',       '51K-778.89', 'RFID-CAR-B302', 'Hyundai SantaFe', 'http://localhost:5169/storage/cavet/ot_b302.jpg', 'http://localhost:5169/storage/vehicles/ot_b302.jpg', 1),
+                    ('OT-079098005577-51L11223', 'Res26', 'B4-F01-02', 'Car',       '51L-112.23', 'RFID-CAR-B401', 'Porsche Macan',   'http://localhost:5169/storage/cavet/ot_b401.jpg', 'http://localhost:5169/storage/vehicles/ot_b401.jpg', 1),
+                    ('XM-079192004466-59X44556', 'Res25', 'B4-F01-01', 'Motorbike', '59X2-445.56', 'RFID-MB-B402',  'Honda SH 350i',   'http://localhost:5169/storage/cavet/xm_b402.jpg', 'http://localhost:5169/storage/vehicles/xm_b402.jpg', 1),
+                    ('OT-079087007799-51E99001', 'Res28', 'B5-F01-02', 'Car',       '51E-990.01', 'RFID-CAR-B501', 'VinFast VF9',     'http://localhost:5169/storage/cavet/ot_b501.jpg', 'http://localhost:5169/storage/vehicles/ot_b501.jpg', 1),
+                    ('XM-079096009911-59B77889', 'Res30', 'B6-F01-02', 'Motorbike', '59B3-778.89', 'RFID-MB-B601',  'Honda AirBlade',  'http://localhost:5169/storage/cavet/xm_b601.jpg', 'http://localhost:5169/storage/vehicles/xm_b601.jpg', 1),
+                    ('OT-079084002233-51G66778', 'Res32', 'B7-F01-02', 'Car',       '51G-667.78', 'RFID-CAR-B701', 'Mazda 3',         'http://localhost:5169/storage/cavet/ot_b701.jpg', 'http://localhost:5169/storage/vehicles/ot_b701.jpg', 1),
+                    ('OT-079191003344-51K88990', 'Res33', 'B8-F01-01', 'Car',       '51K-889.90', 'RFID-CAR-B801', 'Lexus RX350',     'http://localhost:5169/storage/cavet/ot_b801.jpg', 'http://localhost:5169/storage/vehicles/ot_b801.jpg', 1);
 
                 -- 6. PARKING SLOTS CHO CÁC TÒA KHÁC
                 INSERT IGNORE INTO ParkingSlots (Id, BuildingId, VehicleId, SlotCode, BasementLevel, SlotType, IsOccupied) VALUES 
