@@ -42,7 +42,8 @@ public interface IComplaintRepository
         string? residentId,
         string? status,
         string? category,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? apartmentId = null);
 
     Task<string> CreateComplaintAsync(
         CreateComplaintApiRequest request,

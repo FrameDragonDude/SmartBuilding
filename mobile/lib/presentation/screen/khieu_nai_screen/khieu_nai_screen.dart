@@ -12,8 +12,9 @@ import 'widgets/floating_report_button.dart';
 
 class KhieuNaiScreen extends StatelessWidget {
   final String? residentId;
+  final String? apartmentId;
 
-  const KhieuNaiScreen({super.key, this.residentId});
+  const KhieuNaiScreen({super.key, this.residentId, this.apartmentId});
 
   ComplaintStatusType _getStatusType(String status) {
     switch (status.toLowerCase()) {
@@ -204,6 +205,7 @@ class KhieuNaiScreen extends StatelessWidget {
                               Navigator.pop(context);
                               cubit.createComplaint(
                                 residentId: currentResidentId,
+                                apartmentId: apartmentId,
                                 title: titleController.text.trim(),
                                 content: contentController.text.trim(),
                                 category: category,
@@ -234,7 +236,7 @@ class KhieuNaiScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final currentResId = residentId ?? 'Res1';
     return BlocProvider(
-      create: (context) => KhieuNaiCubit()..fetchComplaints(residentId: currentResId),
+      create: (context) => KhieuNaiCubit()..fetchComplaints(residentId: currentResId, apartmentId: apartmentId),
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: BlocConsumer<KhieuNaiCubit, KhieuNaiState>(
@@ -280,7 +282,7 @@ class KhieuNaiScreen extends StatelessWidget {
                 children: [
                   RefreshIndicator(
                     onRefresh: () async {
-                      await context.read<KhieuNaiCubit>().fetchComplaints(residentId: currentResId);
+                      await context.read<KhieuNaiCubit>().fetchComplaints(residentId: currentResId, apartmentId: apartmentId);
                     },
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -304,7 +306,7 @@ class KhieuNaiScreen extends StatelessWidget {
                           ComplaintFilterChips(
                             selectedFilter: state.selectedFilter,
                             onFilterSelected: (filter) {
-                              context.read<KhieuNaiCubit>().filterComplaints(filter, residentId: currentResId);
+                              context.read<KhieuNaiCubit>().filterComplaints(filter, residentId: currentResId, apartmentId: apartmentId);
                             },
                           ),
                           const SizedBox(height: 16),

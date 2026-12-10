@@ -187,12 +187,14 @@ export async function getResidents(params?: {
   status?: string
   contractType?: string
   buildingId?: string
+  debtStatus?: string
 }): Promise<Resident[]> {
   const query = new URLSearchParams()
   if (params?.search) query.set('search', params.search)
   if (params?.status && params.status !== 'All') query.set('status', params.status)
   if (params?.contractType && params.contractType !== 'All') query.set('contractType', params.contractType)
   if (params?.buildingId && params.buildingId !== 'All') query.set('buildingId', params.buildingId)
+  if (params?.debtStatus && params.debtStatus !== 'All') query.set('debtStatus', params.debtStatus)
 
   const url = `${apiUrl}/residents${query.toString() ? `?${query.toString()}` : ''}`
   const result = await fetch(url)
@@ -349,6 +351,53 @@ export async function deleteApartment(id: string): Promise<{ message: string }> 
   if (!result.ok) {
     const err = await result.json().catch(() => null)
     throw new Error(err?.message || 'Lỗi khi xóa căn hộ')
+  }
+  return result.json()
+}
+
+export type CheckoutResult = {
+  ok: boolean
+  code?: 'UNPAID_DEBT' | 'ANTI_SPECULATION_LOCK'
+  unpaidCount?: number
+  unpaidTotal?: number
+  invoiceCodes?: string[]
+  lockUntil?: string
+  message: string
+}
+
+export async function checkoutApartment(
+  apartmentId: string,
+  payload: {
+    settleDebt?: boolean
+    paymentMethod?: 'Cash' | 'BankTransfer'
+    overrideAntiSpeculationWithPenalty?: boolean
+    note?: string
+  }
+): Promise<CheckoutResult> {
+  const result = await fetch(`${apiUrl}/apartments/${encodeURIComponent(apartmentId)}/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const data = await result.json().catch(() => ({ message: 'Lỗi xử lý trả căn' }))
+  return { ok: result.ok, ...data }
+}
+
+export async function sendResidentNotification(payload: {
+  title: string
+  content: string
+  buildingId?: string
+  category?: string
+  priority?: string
+}): Promise<{ id: string; message: string }> {
+  const result = await fetch(`${apiUrl}/notifications`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Không thể gửi thông báo')
   }
   return result.json()
 }

@@ -18,6 +18,8 @@ import {
   createApartment,
   updateApartment,
   deleteApartment,
+  checkoutApartment,
+  sendResidentNotification,
   type Resident,
   type ResidentDetail,
   type ResidentSummaryMetrics,
@@ -25,7 +27,8 @@ import {
   type BuildingItem,
   type FloorOption,
   type CreateResidentPayload,
-  type ViewingRequestItem
+  type ViewingRequestItem,
+  type CheckoutResult
 } from '../../data/api'
 import '../../styles/residents.css'
 
@@ -62,6 +65,7 @@ export function ResidentsPage({
   const [statusFilter, setStatusFilter] = useState('All')
   const [contractFilter, setContractFilter] = useState('All')
   const [buildingFilter, setBuildingFilter] = useState(buildingId || 'All')
+  const [debtFilter, setDebtFilter] = useState('All')
   const [showFilterBar, setShowFilterBar] = useState(false)
 
   // Create Modal
@@ -140,6 +144,17 @@ export function ResidentsPage({
   })
   const [aptMsg, setAptMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
+  // Checkout Resolution Modal (khi còn nợ hoặc vướng khóa chống đầu cơ)
+  const [checkoutModal, setCheckoutModal] = useState<{
+    apartmentId: string
+    apartmentNumber: string
+    buildingName: string | null
+    result: CheckoutResult
+  } | null>(null)
+  const [checkoutMethod, setCheckoutMethod] = useState<'Cash' | 'BankTransfer'>('Cash')
+  const [checkoutNote, setCheckoutNote] = useState('Khấu trừ tiền cọc / Tất toán công nợ khi trả căn hộ')
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
+
   const loadSeqRef = useRef(0)
 
   const loadData = async () => {
@@ -153,7 +168,8 @@ export function ResidentsPage({
           search: search || undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
           contractType: contractFilter !== 'All' ? contractFilter : undefined,
-          buildingId: targetBuilding
+          buildingId: targetBuilding,
+          debtStatus: debtFilter !== 'All' ? debtFilter : undefined
         }),
         getResidentMetrics(targetBuilding),
         getApartments(targetBuilding),
@@ -193,7 +209,7 @@ export function ResidentsPage({
       loadData()
     }, 200)
     return () => clearTimeout(handler)
-  }, [search, statusFilter, contractFilter, buildingFilter, buildingId])
+  }, [search, statusFilter, contractFilter, buildingFilter, buildingId, debtFilter])
 
   // Initial load
   useEffect(() => {
@@ -253,13 +269,18 @@ export function ResidentsPage({
       .finally(() => setLoadingDetail(false))
   }, [selectedApartmentId, items])
 
-  // Items to display: MySQL endpoint already filters by targetBuilding.
-  // In fallback mode, filter by buildingId prefix if not 'All'.
+  // Items to display: lọc bảo vệ thêm trên UI theo statusFilter & buildingFilter để luôn khớp tuyệt đối
   const displayItems = useMemo(() => {
-    if (source === 'Đồng bộ MySQL') return items
-    if (buildingFilter === 'All') return items
-    return items.filter(item => item.apartmentId.startsWith(buildingFilter))
-  }, [items, buildingFilter, source])
+    let list = items
+    if (statusFilter !== 'All') {
+      list = list.filter(item => item.apartmentStatus === statusFilter)
+    }
+    const activeBld = buildingId && buildingId !== 'All' ? buildingId : buildingFilter
+    if (activeBld !== 'All' && source !== 'Đồng bộ MySQL') {
+      list = list.filter(item => item.apartmentId.startsWith(activeBld))
+    }
+    return list
+  }, [items, statusFilter, buildingFilter, buildingId, source])
 
   // Compute metrics with 100% accuracy (real DB stats or exact calculations from items)
   const stats = useMemo(() => {
@@ -487,6 +508,8 @@ export function ResidentsPage({
                   <option value="All">Tất cả trạng thái</option>
                   <option value="Occupied">Đang ở (Occupied)</option>
                   <option value="Available">Còn trống (Available)</option>
+                  <option value="UnderMaintenance">Đang bảo trì (UnderMaintenance)</option>
+                  <option value="Reserved">Đã giữ chỗ (Reserved)</option>
                 </select>
               </div>
 
@@ -503,6 +526,18 @@ export function ResidentsPage({
               </div>
 
               <div className="filter-group">
+                <label>Công nợ HĐ:</label>
+                <select
+                  value={debtFilter}
+                  onChange={(e) => setDebtFilter(e.target.value)}
+                >
+                  <option value="All">Tất cả công nợ</option>
+                  <option value="Unpaid">Có hóa đơn chưa thanh toán</option>
+                  <option value="Paid">Không nợ hóa đơn</option>
+                </select>
+              </div>
+
+              <div className="filter-group">
                 <label>Tòa nhà:</label>
                 <select
                   value={buildingFilter}
@@ -513,14 +548,24 @@ export function ResidentsPage({
                   }}
                 >
                   <option value="All">Tất cả các tòa</option>
-                  <option value="B1">Tòa Ruby Suites (B1)</option>
-                  <option value="B2">Tòa Aqua Premier (B2)</option>
-                  <option value="B3">Tòa Emerald Park (B3)</option>
-                  <option value="B4">Tòa Diamond Crown (B4)</option>
-                  <option value="B5">Tòa Sapphire Sky (B5)</option>
-                  <option value="B6">Tòa Topaz Residence (B6)</option>
-                  <option value="B7">Tòa Opal Garden (B7)</option>
-                  <option value="B8">Tòa Pearl Plaza (B8)</option>
+                  {buildingsList.length > 0 ? (
+                    buildingsList.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.buildingCode})
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="B1">Tòa Ruby Suites (B1)</option>
+                      <option value="B2">Tòa Aqua Premier (B2)</option>
+                      <option value="B3">Tòa Emerald Park (B3)</option>
+                      <option value="B4">Tòa Diamond Crown (B4)</option>
+                      <option value="B5">Tòa Sapphire Sky (B5)</option>
+                      <option value="B6">Tòa Topaz Residence (B6)</option>
+                      <option value="B7">Tòa Opal Garden (B7)</option>
+                      <option value="B8">Tòa Pearl Plaza (B8)</option>
+                    </>
+                  )}
                 </select>
               </div>
 
@@ -589,8 +634,24 @@ export function ResidentsPage({
                   <span className="people">
                     <Icon name="groups" /> {item.residentId ? '1 người' : '0 người'}
                   </span>
-                  <span className={`badge ${item.apartmentStatus === 'Occupied' ? 'green' : 'amber'}`}>
-                    {item.apartmentStatus === 'Occupied' ? 'Đang ở' : 'Còn trống'}
+                  <span
+                    className={`badge ${
+                      item.apartmentStatus === 'Occupied'
+                        ? 'green'
+                        : item.apartmentStatus === 'UnderMaintenance'
+                        ? 'red'
+                        : item.apartmentStatus === 'Reserved'
+                        ? 'blue'
+                        : 'amber'
+                    }`}
+                  >
+                    {item.apartmentStatus === 'Occupied'
+                      ? 'Đang ở'
+                      : item.apartmentStatus === 'UnderMaintenance'
+                      ? 'Đang bảo trì'
+                      : item.apartmentStatus === 'Reserved'
+                      ? 'Đã giữ chỗ'
+                      : 'Còn trống'}
                   </span>
                   <span className="debt">
                     {item.contractType === 'Owner'
@@ -657,6 +718,73 @@ export function ResidentsPage({
                     >
                       <Icon name="edit" /> Sửa căn
                     </button>
+                    {residentDetail.apartmentStatus === 'Occupied' && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        style={{ fontSize: '11px', padding: '4px 8px', color: '#b45309', borderColor: '#fde68a' }}
+                        onClick={async () => {
+                          if (!confirm(`Kiểm tra điều kiện & thanh lý hợp đồng trả căn ${residentDetail.apartmentNumber}?`)) return
+                          try {
+                            const res = await checkoutApartment(residentDetail.apartmentId, { settleDebt: false })
+                            if (res.ok) {
+                              alert(res.message)
+                              const d = await getResidentDetail(residentDetail.apartmentId).catch(() => null)
+                              if (d) setResidentDetail(d)
+                              await loadData()
+                            } else {
+                              setCheckoutModal({
+                                apartmentId: residentDetail.apartmentId,
+                                apartmentNumber: residentDetail.apartmentNumber,
+                                buildingName: residentDetail.buildingName,
+                                result: res
+                              })
+                            }
+                          } catch (err) {
+                            alert(err instanceof Error ? err.message : 'Không thể kiểm tra trả căn hộ')
+                          }
+                        }}
+                      >
+                        <Icon name="logout" /> Trả căn
+                      </button>
+                    )}
+                    {(residentDetail.apartmentStatus === 'Available' || residentDetail.apartmentStatus === 'UnderMaintenance') && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        style={{
+                          fontSize: '11px',
+                          padding: '4px 8px',
+                          color: residentDetail.apartmentStatus === 'Available' ? '#b45309' : '#059669',
+                          borderColor: residentDetail.apartmentStatus === 'Available' ? '#fde68a' : '#a7f3d0'
+                        }}
+                        onClick={async () => {
+                          const nextStatus = residentDetail.apartmentStatus === 'Available' ? 'UnderMaintenance' : 'Available'
+                          const confirmText = nextStatus === 'UnderMaintenance'
+                            ? `Chuyển căn ${residentDetail.apartmentNumber} sang trạng thái Đang bảo trì?`
+                            : `Hoàn tất bảo trì và mở lại căn ${residentDetail.apartmentNumber} (Còn trống)?`
+                          if (!confirm(confirmText)) return
+                          try {
+                            const res = await updateApartment(residentDetail.apartmentId, {
+                              apartmentNumber: residentDetail.apartmentNumber,
+                              area: residentDetail.area,
+                              roomsCount: residentDetail.roomsCount,
+                              bathroomsCount: residentDetail.bathroomsCount,
+                              status: nextStatus
+                            })
+                            alert(res.message)
+                            const d = await getResidentDetail(residentDetail.apartmentId).catch(() => null)
+                            if (d) setResidentDetail(d)
+                            await loadData()
+                          } catch (err) {
+                            alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bảo trì')
+                          }
+                        }}
+                      >
+                        <Icon name="build" />
+                        {residentDetail.apartmentStatus === 'Available' ? 'Bảo trì' : 'Xong bảo trì'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="secondary-button"
@@ -685,8 +813,24 @@ export function ResidentsPage({
                   </div>
                   <div className="detail-item">
                     <span>Trạng thái</span>
-                    <strong className={residentDetail.apartmentStatus === 'Occupied' ? 'badge green' : 'badge amber'}>
-                      {residentDetail.apartmentStatus === 'Occupied' ? 'Đang có người ở' : 'Còn trống'}
+                    <strong
+                      className={`badge ${
+                        residentDetail.apartmentStatus === 'Occupied'
+                          ? 'green'
+                          : residentDetail.apartmentStatus === 'UnderMaintenance'
+                          ? 'red'
+                          : residentDetail.apartmentStatus === 'Reserved'
+                          ? 'blue'
+                          : 'amber'
+                      }`}
+                    >
+                      {residentDetail.apartmentStatus === 'Occupied'
+                        ? 'Đang có người ở'
+                        : residentDetail.apartmentStatus === 'UnderMaintenance'
+                        ? 'Đang bảo trì'
+                        : residentDetail.apartmentStatus === 'Reserved'
+                        ? 'Đã giữ chỗ'
+                        : 'Còn trống'}
                     </strong>
                   </div>
                   <div className="detail-item">
@@ -1656,6 +1800,153 @@ export function ResidentsPage({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Biện pháp xử lý khi Trả căn bị vướng Công nợ hoặc Khóa chống đầu cơ */}
+      {checkoutModal && (
+        <div className="modal-overlay" onClick={() => setCheckoutModal(null)}>
+          <div className="modal-content" style={{ maxWidth: '540px', width: '95%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3>Xử lý vướng mắc khi trả căn {checkoutModal.apartmentNumber}</h3>
+                <p>{checkoutModal.buildingName || 'SmartBuilding'} · Chọn biện pháp xử lý công nợ / hợp đồng</p>
+              </div>
+              <button className="close-btn" onClick={() => setCheckoutModal(null)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="alert-box alert-error">
+                <Icon name="warning" /> {checkoutModal.result.message}
+              </div>
+
+              {checkoutModal.result.code === 'UNPAID_DEBT' && (
+                <>
+                  <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
+                    <div><strong>Số hóa đơn chưa trả:</strong> {checkoutModal.result.unpaidCount} hóa đơn ({checkoutModal.result.invoiceCodes?.join(', ')})</div>
+                    <div style={{ marginTop: '4px', color: '#dc2626' }}>
+                      <strong>Tổng tiền cần tất toán:</strong> {(checkoutModal.result.unpaidTotal ?? 0).toLocaleString('vi-VN')} đ
+                    </div>
+                  </div>
+
+                  <div className="form-grid">
+                    <div className="form-group">
+                      <label>Hình thức tất toán / Khấu trừ cọc</label>
+                      <select value={checkoutMethod} onChange={e => setCheckoutMethod(e.target.value as 'Cash' | 'BankTransfer')}>
+                        <option value="Cash">Tiền mặt tại quầy / Khấu trừ cọc (Cash)</option>
+                        <option value="BankTransfer">Chuyển khoản ngân hàng (BankTransfer)</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label>Ghi chú phiếu thu tất toán</label>
+                      <input
+                        type="text"
+                        value={checkoutNote}
+                        onChange={e => setCheckoutNote(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                    <button
+                      type="button"
+                      className="action-add-btn"
+                      disabled={checkoutBusy}
+                      onClick={async () => {
+                        setCheckoutBusy(true)
+                        try {
+                          const res = await checkoutApartment(checkoutModal.apartmentId, {
+                            settleDebt: true,
+                            paymentMethod: checkoutMethod,
+                            note: checkoutNote
+                          })
+                          if (res.ok) {
+                            alert(res.message)
+                            setCheckoutModal(null)
+                            const d = await getResidentDetail(checkoutModal.apartmentId).catch(() => null)
+                            if (d) setResidentDetail(d)
+                            await loadData()
+                          } else {
+                            setCheckoutModal({ ...checkoutModal, result: res })
+                          }
+                        } finally {
+                          setCheckoutBusy(false)
+                        }
+                      }}
+                    >
+                      <Icon name="payments" /> Biện pháp 1: Khấu trừ cọc / Tất toán {(checkoutModal.result.unpaidTotal ?? 0).toLocaleString('vi-VN')} đ &amp; Trả căn ngay
+                    </button>
+
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={checkoutBusy}
+                      onClick={async () => {
+                        setCheckoutBusy(true)
+                        try {
+                          await sendResidentNotification({
+                            title: `Yêu cầu tất toán công nợ căn ${checkoutModal.apartmentNumber}`,
+                            content: `BQL yêu cầu hoàn tất ${(checkoutModal.result.unpaidTotal ?? 0).toLocaleString('vi-VN')} đ (${checkoutModal.result.invoiceCodes?.join(', ')}) trước khi làm thủ tục trả căn hộ.`,
+                            category: 'FeeNotice',
+                            priority: 'Urgent'
+                          })
+                          alert(`Đã gửi thông báo nhắc nợ khẩn xuống App Mobile cho căn ${checkoutModal.apartmentNumber} và tạm hoãn trả căn!`)
+                          setCheckoutModal(null)
+                        } catch (err) {
+                          alert(err instanceof Error ? err.message : 'Lỗi gửi nhắc nợ')
+                        } finally {
+                          setCheckoutBusy(false)
+                        }
+                      }}
+                    >
+                      <Icon name="notifications_active" /> Biện pháp 2: Gửi thông báo nhắc nợ khẩn xuống App &amp; Hoãn trả căn
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {checkoutModal.result.code === 'ANTI_SPECULATION_LOCK' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <p style={{ fontSize: '13px', color: '#475569', margin: 0 }}>
+                    Hợp đồng sở hữu đang bị khóa chuyển nhượng/trả căn đến ngày <strong>{checkoutModal.result.lockUntil}</strong> để chống đầu cơ.
+                    Nếu cư dân vẫn muốn thanh lý sớm, BQL cần lập biên bản xử lý vi phạm hợp đồng.
+                  </p>
+                  <button
+                    type="button"
+                    className="action-add-btn"
+                    style={{ background: '#b45309' }}
+                    disabled={checkoutBusy}
+                    onClick={async () => {
+                      if (!confirm('Xác nhận đã lập biên bản phạt vi phạm hợp đồng chống đầu cơ và cho phép thanh lý sớm?')) return
+                      setCheckoutBusy(true)
+                      try {
+                        const res = await checkoutApartment(checkoutModal.apartmentId, {
+                          settleDebt: true,
+                          overrideAntiSpeculationWithPenalty: true,
+                          note: 'Thanh lý sớm có biên bản xử lý vi phạm hợp đồng chống đầu cơ'
+                        })
+                        alert(res.message)
+                        if (res.ok) {
+                          setCheckoutModal(null)
+                          const d = await getResidentDetail(checkoutModal.apartmentId).catch(() => null)
+                          if (d) setResidentDetail(d)
+                          await loadData()
+                        }
+                      } finally {
+                        setCheckoutBusy(false)
+                      }
+                    }}
+                  >
+                    <Icon name="gavel" /> Xác nhận lập biên bản phạt vi phạm &amp; Thanh lý sớm
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="secondary-button" onClick={() => setCheckoutModal(null)}>Đóng</button>
+            </div>
           </div>
         </div>
       )}

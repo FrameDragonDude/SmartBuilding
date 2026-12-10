@@ -11,11 +11,13 @@ class ComplaintRepository implements IComplaintRepository {
   @override
   Future<ComplaintSummaryDataModel> getComplaints({
     String residentId = 'Res1',
+    String? apartmentId,
     String? category,
     String? status,
   }) {
     return remoteDataSource.getComplaints(
       residentId: residentId,
+      apartmentId: apartmentId,
       category: category,
       status: status,
     );
@@ -24,6 +26,7 @@ class ComplaintRepository implements IComplaintRepository {
   @override
   Future<bool> createComplaint({
     required String residentId,
+    String? apartmentId,
     required String category,
     required String title,
     required String content,
@@ -31,6 +34,7 @@ class ComplaintRepository implements IComplaintRepository {
   }) {
     return remoteDataSource.createComplaint(
       residentId: residentId,
+      apartmentId: apartmentId,
       category: category,
       title: title,
       content: content,

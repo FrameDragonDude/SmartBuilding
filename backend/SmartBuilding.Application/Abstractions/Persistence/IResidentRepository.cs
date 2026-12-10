@@ -11,7 +11,8 @@ public interface IResidentRepository
         string? status,
         string? contractType,
         string? buildingId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? debtStatus = null);
 
     Task<ResidentDetail?> GetDetailAsync(string apartmentId, CancellationToken cancellationToken);
 

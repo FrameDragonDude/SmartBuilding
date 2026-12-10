@@ -293,9 +293,10 @@ app.MapGet("/api/residents", async (
     string? status,
     string? contractType,
     string? buildingId,
+    string? debtStatus,
     IResidentRepository repository,
     CancellationToken token) =>
-    Results.Ok(await repository.GetListAsync(search, status, contractType, buildingId, token)));
+    Results.Ok(await repository.GetListAsync(search, status, contractType, buildingId, token, debtStatus)));
 
 app.MapGet("/api/residents/summary", async (
     string? buildingId,
@@ -474,10 +475,65 @@ app.MapPut("/api/apartments/{id}", async (
 
         if (string.Equals(status, "Available", StringComparison.OrdinalIgnoreCase))
         {
+            const string debtSql = """
+                SELECT COUNT(*)
+                FROM MonthlyInvoices
+                WHERE ApartmentId = @Id AND Status IN ('Unpaid', 'PartiallyPaid', 'Overdue');
+                """;
+            await using (var debtCmd = new MySqlConnector.MySqlCommand(debtSql, conn, tx))
+            {
+                debtCmd.Parameters.AddWithValue("@Id", id);
+                var unpaidCount = Convert.ToInt32(await debtCmd.ExecuteScalarAsync(token));
+                if (unpaidCount > 0)
+                {
+                    await tx.RollbackAsync(token);
+                    return Results.BadRequest(new { message = $"Không thể chuyển căn hộ về Trống vì còn {unpaidCount} hóa đơn chưa thanh toán!" });
+                }
+            }
+
+            const string lockSql = """
+                SELECT DATE_FORMAT(EndDate, '%d/%m/%Y')
+                FROM ApartmentHistories
+                WHERE ApartmentId = @Id AND IsCurrent = 1 AND ContractType = 'Owner'
+                  AND EndDate IS NOT NULL AND EndDate > CURRENT_DATE()
+                LIMIT 1;
+                """;
+            await using (var lockCmd = new MySqlConnector.MySqlCommand(lockSql, conn, tx))
+            {
+                lockCmd.Parameters.AddWithValue("@Id", id);
+                var lockUntil = await lockCmd.ExecuteScalarAsync(token);
+                if (lockUntil != null && lockUntil != DBNull.Value)
+                {
+                    await tx.RollbackAsync(token);
+                    return Results.BadRequest(new { message = $"Căn hộ đang trong thời gian khóa cam kết chống đầu cơ đến {lockUntil}, chưa thể chuyển nhượng/trả căn!" });
+                }
+            }
+
             const string clearHistSql = "UPDATE ApartmentHistories SET IsCurrent = 0 WHERE ApartmentId = @Id AND IsCurrent = 1;";
-            await using var hCmd = new MySqlConnector.MySqlCommand(clearHistSql, conn, tx);
-            hCmd.Parameters.AddWithValue("@Id", id);
-            await hCmd.ExecuteNonQueryAsync(token);
+            await using (var hCmd = new MySqlConnector.MySqlCommand(clearHistSql, conn, tx))
+            {
+                hCmd.Parameters.AddWithValue("@Id", id);
+                await hCmd.ExecuteNonQueryAsync(token);
+            }
+
+            const string freeSlotsSql = """
+                UPDATE ParkingSlots ps
+                JOIN Vehicles v ON v.Id = ps.VehicleId
+                SET ps.VehicleId = NULL, ps.IsOccupied = 0
+                WHERE v.ApartmentId = @Id;
+                """;
+            await using (var slotCmd = new MySqlConnector.MySqlCommand(freeSlotsSql, conn, tx))
+            {
+                slotCmd.Parameters.AddWithValue("@Id", id);
+                await slotCmd.ExecuteNonQueryAsync(token);
+            }
+
+            const string disableVehiclesSql = "UPDATE Vehicles SET IsActive = 0 WHERE ApartmentId = @Id;";
+            await using (var vCmd = new MySqlConnector.MySqlCommand(disableVehiclesSql, conn, tx))
+            {
+                vCmd.Parameters.AddWithValue("@Id", id);
+                await vCmd.ExecuteNonQueryAsync(token);
+            }
         }
 
         await tx.CommitAsync(token);
@@ -522,6 +578,156 @@ app.MapDelete("/api/apartments/{id}", async (
     catch (Exception ex)
     {
         return Results.BadRequest(new { message = "Không thể xóa căn hộ do đã phát sinh hóa đơn/hợp đồng liên quan: " + ex.Message });
+    }
+});
+
+app.MapPost("/api/apartments/{id}/checkout", async (
+    string id,
+    CheckoutApartmentBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    await using var tx = await conn.BeginTransactionAsync(token);
+
+    try
+    {
+        // 1. Kiểm tra hóa đơn còn nợ
+        const string unpaidSql = """
+            SELECT Id, InvoiceCode, (TotalAmount - PaidAmount) AS Remaining
+            FROM MonthlyInvoices
+            WHERE ApartmentId = @Id AND Status IN ('Unpaid', 'PartiallyPaid', 'Overdue') AND (TotalAmount - PaidAmount) > 0;
+            """;
+        var unpaidInvoices = new List<(string InvoiceId, string Code, decimal Remaining)>();
+        await using (var uCmd = new MySqlConnector.MySqlCommand(unpaidSql, conn, tx))
+        {
+            uCmd.Parameters.AddWithValue("@Id", id);
+            await using var r = await uCmd.ExecuteReaderAsync(token);
+            while (await r.ReadAsync(token))
+            {
+                unpaidInvoices.Add((r.GetString("Id"), r.GetString("InvoiceCode"), r.GetDecimal("Remaining")));
+            }
+        }
+
+        var unpaidTotal = unpaidInvoices.Sum(x => x.Remaining);
+        if (unpaidInvoices.Count > 0 && !body.SettleDebt)
+        {
+            await tx.RollbackAsync(token);
+            return Results.Json(new
+            {
+                code = "UNPAID_DEBT",
+                unpaidCount = unpaidInvoices.Count,
+                unpaidTotal,
+                invoiceCodes = unpaidInvoices.Select(x => x.Code).ToList(),
+                message = $"Căn hộ còn {unpaidInvoices.Count} hóa đơn chưa thanh toán (Tổng nợ: {unpaidTotal:N0} đ). Cần tất toán hoặc gửi nhắc nợ trước khi trả căn!"
+            }, statusCode: 409);
+        }
+
+        // 2. Kiểm tra khóa cam kết chống đầu cơ
+        const string lockSql = """
+            SELECT DATE_FORMAT(EndDate, '%d/%m/%Y')
+            FROM ApartmentHistories
+            WHERE ApartmentId = @Id AND IsCurrent = 1 AND ContractType = 'Owner'
+              AND EndDate IS NOT NULL AND EndDate > CURRENT_DATE()
+            LIMIT 1;
+            """;
+        string? lockUntil = null;
+        await using (var lCmd = new MySqlConnector.MySqlCommand(lockSql, conn, tx))
+        {
+            lCmd.Parameters.AddWithValue("@Id", id);
+            var obj = await lCmd.ExecuteScalarAsync(token);
+            if (obj != null && obj != DBNull.Value) lockUntil = obj.ToString();
+        }
+
+        if (!string.IsNullOrEmpty(lockUntil) && !body.OverrideAntiSpeculationWithPenalty)
+        {
+            await tx.RollbackAsync(token);
+            return Results.Json(new
+            {
+                code = "ANTI_SPECULATION_LOCK",
+                lockUntil,
+                message = $"Căn hộ đang trong thời hạn khóa chống đầu cơ đến {lockUntil}. Chỉ được thanh lý sớm nếu lập biên bản xử lý vi phạm hợp đồng!"
+            }, statusCode: 409);
+        }
+
+        // 3. Nếu chọn tất toán công nợ tại quầy / khấu trừ cọc -> Tạo Payment + gạch nợ toàn bộ
+        if (unpaidInvoices.Count > 0 && body.SettleDebt)
+        {
+            var method = string.IsNullOrWhiteSpace(body.PaymentMethod) ? "Cash" : body.PaymentMethod.Trim();
+            foreach (var inv in unpaidInvoices)
+            {
+                const string insPay = """
+                    INSERT INTO Payments (Id, InvoiceId, TransactionCode, PaymentMethod, Amount, PaymentDate, Status, PayerNote)
+                    VALUES (@Id, @InvoiceId, @TxCode, @Method, @Amount, NOW(6), 'Success', @Note);
+                    """;
+                await using (var pCmd = new MySqlConnector.MySqlCommand(insPay, conn, tx))
+                {
+                    pCmd.Parameters.AddWithValue("@Id", "PAY_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+                    pCmd.Parameters.AddWithValue("@InvoiceId", inv.InvoiceId);
+                    pCmd.Parameters.AddWithValue("@TxCode", $"SETTLE-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}");
+                    pCmd.Parameters.AddWithValue("@Method", method);
+                    pCmd.Parameters.AddWithValue("@Amount", inv.Remaining);
+                    pCmd.Parameters.AddWithValue("@Note", string.IsNullOrWhiteSpace(body.Note) ? "Khấu trừ cọc / Tất toán công nợ khi trả căn hộ" : body.Note.Trim());
+                    await pCmd.ExecuteNonQueryAsync(token);
+                }
+
+                const string updInv = "UPDATE MonthlyInvoices SET PaidAmount = TotalAmount, Status = 'Paid' WHERE Id = @InvoiceId;";
+                await using (var iCmd = new MySqlConnector.MySqlCommand(updInv, conn, tx))
+                {
+                    iCmd.Parameters.AddWithValue("@InvoiceId", inv.InvoiceId);
+                    await iCmd.ExecuteNonQueryAsync(token);
+                }
+            }
+        }
+
+        // 4. Đóng hợp đồng, khóa thẻ xe, giải phóng ô đỗ và trả căn về Available
+        const string closeHistSql = "UPDATE ApartmentHistories SET IsCurrent = 0, EndDate = CURRENT_DATE() WHERE ApartmentId = @Id AND IsCurrent = 1;";
+        await using (var chCmd = new MySqlConnector.MySqlCommand(closeHistSql, conn, tx))
+        {
+            chCmd.Parameters.AddWithValue("@Id", id);
+            await chCmd.ExecuteNonQueryAsync(token);
+        }
+
+        const string freeSlotsSql = """
+            UPDATE ParkingSlots ps
+            JOIN Vehicles v ON v.Id = ps.VehicleId
+            SET ps.VehicleId = NULL, ps.IsOccupied = 0
+            WHERE v.ApartmentId = @Id;
+            """;
+        await using (var fsCmd = new MySqlConnector.MySqlCommand(freeSlotsSql, conn, tx))
+        {
+            fsCmd.Parameters.AddWithValue("@Id", id);
+            await fsCmd.ExecuteNonQueryAsync(token);
+        }
+
+        const string disableVehSql = "UPDATE Vehicles SET IsActive = 0 WHERE ApartmentId = @Id;";
+        await using (var dvCmd = new MySqlConnector.MySqlCommand(disableVehSql, conn, tx))
+        {
+            dvCmd.Parameters.AddWithValue("@Id", id);
+            await dvCmd.ExecuteNonQueryAsync(token);
+        }
+
+        const string updAptSql = "UPDATE Apartments SET Status = 'Available', Version = Version + 1 WHERE Id = @Id;";
+        await using (var uaCmd = new MySqlConnector.MySqlCommand(updAptSql, conn, tx))
+        {
+            uaCmd.Parameters.AddWithValue("@Id", id);
+            await uaCmd.ExecuteNonQueryAsync(token);
+        }
+
+        await tx.CommitAsync(token);
+        return Results.Ok(new
+        {
+            message = unpaidTotal > 0
+                ? $"Đã tất toán {unpaidTotal:N0} đ công nợ, khóa thẻ xe và hoàn tất trả căn hộ!"
+                : "Đã thanh lý hợp đồng, khóa thẻ xe và chuyển căn hộ về trạng thái Trống!"
+        });
+    }
+    catch (Exception ex)
+    {
+        await tx.RollbackAsync(token);
+        return Results.Problem(detail: ex.Message, statusCode: 500, title: "Lỗi xử lý trả căn hộ");
     }
 });
 
@@ -921,6 +1127,7 @@ app.MapPost("/api/utility/lock-cycle", async (
 app.MapGet("/api/complaints", async (
     string? buildingId,
     string? residentId,
+    string? apartmentId,
     string? category,
     string? status,
     string? search,
@@ -929,7 +1136,7 @@ app.MapGet("/api/complaints", async (
 {
     if (!string.IsNullOrWhiteSpace(residentId))
     {
-        return Results.Ok(await repository.GetComplaintsAsync(residentId, status, category, token));
+        return Results.Ok(await repository.GetComplaintsAsync(residentId, status, category, token, apartmentId));
     }
     return Results.Ok(await repository.GetListAsync(buildingId, category, status, search, token));
 });
@@ -1024,6 +1231,36 @@ app.MapPut("/api/complaints/{id}/status", async (
     return success
         ? Results.Ok(new { message = $"Đã cập nhật trạng thái sự cố sang '{request.Status}' thành công!" })
         : Results.NotFound(new { message = "Không tìm thấy phiếu khiếu nại" });
+});
+
+app.MapPost("/api/notifications", async (
+    CreateNotificationBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.Title) || string.IsNullOrWhiteSpace(body.Content))
+        return Results.BadRequest(new { message = "Tiêu đề và nội dung thông báo không được để trống!" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+
+    var id = "NOTI_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+    const string sql = """
+        INSERT INTO Notifications (Id, BuildingId, Title, Summary, Content, Category, Priority, PublishDate)
+        VALUES (@Id, @BuildingId, @Title, @Summary, @Content, @Category, @Priority, NOW(6));
+        """;
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, conn);
+    cmd.Parameters.AddWithValue("@Id", id);
+    cmd.Parameters.AddWithValue("@BuildingId", string.IsNullOrWhiteSpace(body.BuildingId) || body.BuildingId == "All" ? DBNull.Value : body.BuildingId.Trim());
+    cmd.Parameters.AddWithValue("@Title", body.Title.Trim());
+    cmd.Parameters.AddWithValue("@Summary", body.Content.Trim().Length > 120 ? body.Content.Trim()[..120] + "..." : body.Content.Trim());
+    cmd.Parameters.AddWithValue("@Content", body.Content.Trim());
+    cmd.Parameters.AddWithValue("@Category", string.IsNullOrWhiteSpace(body.Category) ? "General" : body.Category.Trim());
+    cmd.Parameters.AddWithValue("@Priority", string.IsNullOrWhiteSpace(body.Priority) ? "Normal" : body.Priority.Trim());
+    await cmd.ExecuteNonQueryAsync(token);
+
+    return Results.Created($"/api/notifications/{id}", new { id, message = "Đã phát hành thông báo xuống ứng dụng cư dân!" });
 });
 
 
@@ -2531,3 +2768,5 @@ public record ResetPasswordRequest(string Identifier, string Otp, string NewPass
 public record UpdateContractFileBody(string ContractFileUrl);
 public record SaveBuildingBody(string BuildingCode, string Name, int TotalFloors, int TotalBasements, string? Address);
 public record SaveApartmentBody(string? FloorId, string ApartmentNumber, decimal Area, int RoomsCount, int BathroomsCount, string? Status);
+public record CreateNotificationBody(string Title, string Content, string? BuildingId = null, string? Category = "General", string? Priority = "Normal");
+public record CheckoutApartmentBody(bool SettleDebt = false, string? PaymentMethod = "Cash", bool OverrideAntiSpeculationWithPenalty = false, string? Note = null);

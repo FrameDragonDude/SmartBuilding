@@ -46,12 +46,14 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         string? status,
         string? contractType,
         string? buildingId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? debtStatus = null)
     {
         const string sql = """
             SELECT a.Id ApartmentId, a.ApartmentNumber,
                    CASE
                        WHEN a.Status = 'UnderMaintenance' THEN 'UnderMaintenance'
+                       WHEN a.Status = 'Reserved' THEN 'Reserved'
                        WHEN r.Id IS NOT NULL THEN 'Occupied'
                        ELSE 'Available'
                    END AS ApartmentStatus,
@@ -64,10 +66,20 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 OR r.FullName LIKE CONCAT('%', @search, '%') OR r.PhoneNumber LIKE CONCAT('%', @search, '%'))
               AND (@status IS NULL OR @status = '' OR @status = 'All'
                 OR (@status = 'UnderMaintenance' AND a.Status = 'UnderMaintenance')
-                OR (@status = 'Occupied' AND a.Status <> 'UnderMaintenance' AND r.Id IS NOT NULL)
-                OR (@status = 'Available' AND a.Status <> 'UnderMaintenance' AND r.Id IS NULL))
+                OR (@status = 'Reserved' AND a.Status = 'Reserved')
+                OR (@status = 'Occupied' AND a.Status NOT IN ('UnderMaintenance', 'Reserved') AND r.Id IS NOT NULL)
+                OR (@status = 'Available' AND a.Status NOT IN ('UnderMaintenance', 'Reserved') AND r.Id IS NULL))
               AND (@contractType IS NULL OR @contractType = '' OR @contractType = 'All' OR ah.ContractType = @contractType)
               AND (@buildingId IS NULL OR @buildingId = '' OR @buildingId = 'All' OR f.BuildingId = @buildingId)
+              AND (@debtStatus IS NULL OR @debtStatus = '' OR @debtStatus = 'All'
+                OR (@debtStatus = 'Unpaid' AND EXISTS (
+                    SELECT 1 FROM MonthlyInvoices mi
+                    WHERE mi.ApartmentId = a.Id AND mi.Status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+                ))
+                OR (@debtStatus = 'Paid' AND NOT EXISTS (
+                    SELECT 1 FROM MonthlyInvoices mi
+                    WHERE mi.ApartmentId = a.Id AND mi.Status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+                )))
             ORDER BY a.ApartmentNumber LIMIT 200;
             """;
 
@@ -78,6 +90,7 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         command.Parameters.AddWithValue("@status", string.IsNullOrWhiteSpace(status) ? DBNull.Value : status.Trim());
         command.Parameters.AddWithValue("@contractType", string.IsNullOrWhiteSpace(contractType) ? DBNull.Value : contractType.Trim());
         command.Parameters.AddWithValue("@buildingId", string.IsNullOrWhiteSpace(buildingId) ? DBNull.Value : buildingId.Trim());
+        command.Parameters.AddWithValue("@debtStatus", string.IsNullOrWhiteSpace(debtStatus) ? DBNull.Value : debtStatus.Trim());
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var result = new List<ResidentListItem>();
@@ -434,6 +447,48 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             {
                 aptCmd.Parameters.AddWithValue("@ApartmentId", request.ApartmentId);
                 await aptCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            // Tự động cấp tài khoản Mobile (Role R8 - Resident) nếu cư dân chưa có tài khoản
+            const string checkAccSql = "SELECT COUNT(*) FROM Accounts WHERE ResidentId = @ResidentId;";
+            await using (var chkAccCmd = new MySqlCommand(checkAccSql, connection, transaction))
+            {
+                chkAccCmd.Parameters.AddWithValue("@ResidentId", residentId);
+                var hasAcc = Convert.ToInt32(await chkAccCmd.ExecuteScalarAsync(cancellationToken)) > 0;
+                if (!hasAcc)
+                {
+                    var accId = "Acc_" + Guid.NewGuid().ToString("N")[..8];
+                    var baseUsername = request.PhoneNumber.Trim();
+                    const string checkUserSql = "SELECT COUNT(*) FROM Accounts WHERE Username = @U;";
+                    await using var uCmd = new MySqlCommand(checkUserSql, connection, transaction);
+                    uCmd.Parameters.AddWithValue("@U", baseUsername);
+                    if (Convert.ToInt32(await uCmd.ExecuteScalarAsync(cancellationToken)) > 0)
+                    {
+                        baseUsername = $"{baseUsername}_{residentId.ToLowerInvariant()}";
+                    }
+
+                    var pwdHash = BCrypt.Net.BCrypt.HashPassword("123456");
+                    const string insAccSql = """
+                        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive, CreatedAt)
+                        VALUES (@Id, @ResidentId, @Username, @Hash, @Email, 1, NOW(6));
+                        """;
+                    await using (var accCmd = new MySqlCommand(insAccSql, connection, transaction))
+                    {
+                        accCmd.Parameters.AddWithValue("@Id", accId);
+                        accCmd.Parameters.AddWithValue("@ResidentId", residentId);
+                        accCmd.Parameters.AddWithValue("@Username", baseUsername);
+                        accCmd.Parameters.AddWithValue("@Hash", pwdHash);
+                        accCmd.Parameters.AddWithValue("@Email", (object?)request.Email?.Trim() ?? DBNull.Value);
+                        await accCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
+                    const string insRoleSql = "INSERT IGNORE INTO UserRoles (AccountId, RoleId) VALUES (@AccountId, 'R8');";
+                    await using (var roleCmd = new MySqlCommand(insRoleSql, connection, transaction))
+                    {
+                        roleCmd.Parameters.AddWithValue("@AccountId", accId);
+                        await roleCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+                }
             }
 
             await transaction.CommitAsync(cancellationToken);

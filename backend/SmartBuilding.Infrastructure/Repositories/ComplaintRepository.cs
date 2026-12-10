@@ -287,7 +287,8 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
         string? residentId,
         string? status,
         string? category,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? apartmentId = null)
     {
         await using var connection = _connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
@@ -309,6 +310,7 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
             FROM ComplaintRequests c
             JOIN Apartments a ON a.Id = c.ApartmentId
             WHERE (@ResidentId IS NULL OR @ResidentId = '' OR c.ResidentId = @ResidentId)
+              AND (@ApartmentId IS NULL OR @ApartmentId = '' OR c.ApartmentId = @ApartmentId)
               AND (@Status IS NULL OR @Status = '' OR @Status = 'All' OR LOWER(c.Status) = LOWER(@Status))
               AND (@Category IS NULL OR @Category = '' OR LOWER(c.Category) = LOWER(@Category))
             ORDER BY c.CreatedAt DESC;
@@ -317,6 +319,7 @@ public sealed class ComplaintRepository(MySqlConnectionFactory connectionFactory
         await using (var cmd = new MySqlCommand(sql, connection))
         {
             cmd.Parameters.AddWithValue("@ResidentId", residentId ?? "");
+            cmd.Parameters.AddWithValue("@ApartmentId", apartmentId ?? "");
             cmd.Parameters.AddWithValue("@Status", status ?? "");
             cmd.Parameters.AddWithValue("@Category", category ?? "");
 

@@ -287,7 +287,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               residentId: widget.residentId,
               apartmentId: activeApartmentId,
             ),
-            KhieuNaiScreen(residentId: widget.residentId),
+            KhieuNaiScreen(
+              key: ValueKey('khieunai_${activeApartmentId ?? 'all'}'),
+              residentId: widget.residentId,
+              apartmentId: activeApartmentId,
+            ),
             CuDanScreen(
               residentId: widget.residentId,
               selectedApartmentIndex: _selectedApartmentIndex,
