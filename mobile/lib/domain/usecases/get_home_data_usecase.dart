@@ -6,7 +6,7 @@ class GetHomeDataUseCase {
 
   GetHomeDataUseCase(this.repository);
 
-  Future<HomeDataModel> execute({String residentId = 'Res1'}) {
-    return repository.getHomeData(residentId: residentId);
+  Future<HomeDataModel> execute({String residentId = 'Res1', String? apartmentId}) {
+    return repository.getHomeData(residentId: residentId, apartmentId: apartmentId);
   }
 }

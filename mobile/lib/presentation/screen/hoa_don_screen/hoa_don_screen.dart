@@ -11,8 +11,9 @@ import 'widgets/invoice_action_buttons.dart';
 
 class HoaDonScreen extends StatelessWidget {
   final String? residentId;
+  final String? apartmentId;
 
-  const HoaDonScreen({super.key, this.residentId});
+  const HoaDonScreen({super.key, this.residentId, this.apartmentId});
 
   String _formatCurrency(double amount) {
     return amount.toStringAsFixed(0).replaceAllMapped(
@@ -303,7 +304,7 @@ class HoaDonScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => InvoiceCubit()..fetchInvoices(residentId: residentId ?? 'Res1'),
+      create: (context) => InvoiceCubit()..fetchInvoices(residentId: residentId ?? 'Res1', apartmentId: apartmentId),
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: BlocConsumer<InvoiceCubit, InvoiceState>(
@@ -363,7 +364,7 @@ class HoaDonScreen extends StatelessWidget {
 
               return RefreshIndicator(
                 onRefresh: () async {
-                  await context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1');
+                  await context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1', apartmentId: apartmentId);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -465,7 +466,7 @@ class HoaDonScreen extends StatelessWidget {
                       Text(state.message, textAlign: TextAlign.center),
                       const SizedBox(height: 16),
                       ElevatedButton(
-                        onPressed: () => context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1'),
+                        onPressed: () => context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1', apartmentId: apartmentId),
                         child: const Text('Thử lại'),
                       ),
                     ],

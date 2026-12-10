@@ -919,12 +919,7 @@ INSERT INTO Notifications (Id, BuildingId, Title, Summary, Content, Category, Pr
 
 -- 29. PHÂN CÔNG TÒA NHÀ CHO NHÂN VIÊN BQL & LỊCH HẸN XEM NHÀ (VIEWING REQUESTS)
 ALTER TABLE Accounts ADD COLUMN ManagedBuildingId VARCHAR(36) NULL;
-UPDATE Accounts SET ManagedBuildingId = 'B1' WHERE Id = 'Acc2';
-UPDATE Accounts SET ManagedBuildingId = 'B2' WHERE Id = 'Acc3';
-UPDATE Accounts SET ManagedBuildingId = 'B3' WHERE Id = 'Acc4';
-UPDATE Accounts SET ManagedBuildingId = 'B4' WHERE Id = 'Acc5';
-UPDATE Accounts SET ManagedBuildingId = 'B5' WHERE Id = 'Acc6';
-UPDATE Accounts SET ManagedBuildingId = 'B6' WHERE Id = 'Acc7';
+UPDATE Accounts SET ManagedBuildingId = 'B1' WHERE Id IN ('Acc2', 'Acc3', 'Acc4', 'Acc5', 'Acc6', 'Acc7');
 
 CREATE TABLE IF NOT EXISTS ViewingRequests (
     Id VARCHAR(36) PRIMARY KEY,
@@ -1189,6 +1184,83 @@ INSERT IGNORE INTO Vehicles (Id, ResidentId, ApartmentId, VehicleType, LicensePl
     ('XM-07909800301-59X280345', 'Res_B8_03', 'B8-F01-02', 'Motorbike', '59X2-80345', 'XM-07909800301-59X280345', 'Honda SH 150i', 'http://localhost:5169/storage/cavet/xm01.jpg', 'http://localhost:5169/storage/vehicles/xm01.jpg', 1),
     ('OT-07909800401-51K80678', 'Res_B8_04', 'B8-F02-02', 'Car', '51K-80678', 'OT-07909800401-51K80678', 'Mazda CX-5', 'http://localhost:5169/storage/cavet/ot01.jpg', 'http://localhost:5169/storage/vehicles/ot01.jpg', 1),
     ('XM-07909800501-59Y180912', 'Res_B8_05', 'B8-F03-01', 'Motorbike', '59Y1-80912', 'XM-07909800501-59Y180912', 'VinFast Klara', 'http://localhost:5169/storage/cavet/xel01.jpg', 'http://localhost:5169/storage/vehicles/xel01.jpg', 1);
+
+-- Bổ sung ô đỗ tầng hầm B1 & B2 cho cả 8 tòa nhà (B1..B8)
+INSERT IGNORE INTO ParkingSlots (Id, BuildingId, VehicleId, SlotCode, BasementLevel, SlotType, IsOccupied) VALUES
+    -- B1 (Ruby Suites) thêm chỗ trống
+    ('Lot_B1_M08', 'B1', NULL, 'B1-B1-MOTO-08', 'B1', 'Motorbike', 0),
+    ('Lot_B1_M09', 'B1', NULL, 'B1-B1-MOTO-09', 'B1', 'Motorbike', 0),
+    ('Lot_B1_M10', 'B1', NULL, 'B1-B1-MOTO-10', 'B1', 'Motorbike', 0),
+    ('Lot_B1_C05', 'B1', NULL, 'B1-B2-CAR-05',  'B2', 'Car',       0),
+    ('Lot_B1_C06', 'B1', NULL, 'B1-B2-CAR-06',  'B2', 'Car',       0),
+    ('Lot_B1_C07', 'B1', NULL, 'B1-B2-CAR-07',  'B2', 'Car',       0),
+    -- B2 (Aqua Premier)
+    ('Lot_B2_M01', 'B2', NULL, 'B2-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B2_M02', 'B2', NULL, 'B2-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B2_M03', 'B2', NULL, 'B2-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B2_M04', 'B2', NULL, 'B2-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B2_M05', 'B2', NULL, 'B2-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B2_C01', 'B2', NULL, 'B2-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B2_C02', 'B2', NULL, 'B2-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B2_C03', 'B2', NULL, 'B2-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B2_C04', 'B2', NULL, 'B2-B2-CAR-04',  'B2', 'Car',       0),
+    -- B3 (Emerald Park) thêm chỗ trống
+    ('Lot_B3_M03', 'B3', NULL, 'B3-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B3_M04', 'B3', NULL, 'B3-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B3_M05', 'B3', NULL, 'B3-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B3_C02', 'B3', NULL, 'B3-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B3_C03', 'B3', NULL, 'B3-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B3_C04', 'B3', NULL, 'B3-B2-CAR-04',  'B2', 'Car',       0),
+    -- B4 (Diamond Tower)
+    ('Lot_B4_M01', 'B4', NULL, 'B4-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B4_M02', 'B4', NULL, 'B4-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B4_M03', 'B4', NULL, 'B4-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B4_M04', 'B4', NULL, 'B4-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B4_M05', 'B4', NULL, 'B4-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B4_C01', 'B4', NULL, 'B4-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B4_C02', 'B4', NULL, 'B4-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B4_C03', 'B4', NULL, 'B4-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B4_C04', 'B4', NULL, 'B4-B2-CAR-04',  'B2', 'Car',       0),
+    -- B5 (Sapphire Plaza)
+    ('Lot_B5_M01', 'B5', NULL, 'B5-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B5_M02', 'B5', NULL, 'B5-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B5_M03', 'B5', NULL, 'B5-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B5_M04', 'B5', NULL, 'B5-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B5_M05', 'B5', NULL, 'B5-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B5_C01', 'B5', NULL, 'B5-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B5_C02', 'B5', NULL, 'B5-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B5_C03', 'B5', NULL, 'B5-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B5_C04', 'B5', NULL, 'B5-B2-CAR-04',  'B2', 'Car',       0),
+    -- B6 (Topaz Residence)
+    ('Lot_B6_M01', 'B6', NULL, 'B6-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B6_M02', 'B6', NULL, 'B6-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B6_M03', 'B6', NULL, 'B6-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B6_M04', 'B6', NULL, 'B6-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B6_M05', 'B6', NULL, 'B6-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B6_C01', 'B6', NULL, 'B6-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B6_C02', 'B6', NULL, 'B6-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B6_C03', 'B6', NULL, 'B6-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B6_C04', 'B6', NULL, 'B6-B2-CAR-04',  'B2', 'Car',       0),
+    -- B7 (Amber Garden)
+    ('Lot_B7_M01', 'B7', NULL, 'B7-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B7_M02', 'B7', NULL, 'B7-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B7_M03', 'B7', NULL, 'B7-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B7_M04', 'B7', NULL, 'B7-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B7_M05', 'B7', NULL, 'B7-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B7_C01', 'B7', NULL, 'B7-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B7_C02', 'B7', NULL, 'B7-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B7_C03', 'B7', NULL, 'B7-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B7_C04', 'B7', NULL, 'B7-B2-CAR-04',  'B2', 'Car',       0),
+    -- B8 (Pearl Horizon)
+    ('Lot_B8_M01', 'B8', NULL, 'B8-B1-MOTO-01', 'B1', 'Motorbike', 0),
+    ('Lot_B8_M02', 'B8', NULL, 'B8-B1-MOTO-02', 'B1', 'Motorbike', 0),
+    ('Lot_B8_M03', 'B8', NULL, 'B8-B1-MOTO-03', 'B1', 'Motorbike', 0),
+    ('Lot_B8_M04', 'B8', NULL, 'B8-B1-MOTO-04', 'B1', 'Motorbike', 0),
+    ('Lot_B8_M05', 'B8', NULL, 'B8-B1-MOTO-05', 'B1', 'Motorbike', 0),
+    ('Lot_B8_C01', 'B8', NULL, 'B8-B2-CAR-01',  'B2', 'Car',       0),
+    ('Lot_B8_C02', 'B8', NULL, 'B8-B2-CAR-02',  'B2', 'Car',       0),
+    ('Lot_B8_C03', 'B8', NULL, 'B8-B2-CAR-03',  'B2', 'Car',       0),
+    ('Lot_B8_C04', 'B8', NULL, 'B8-B2-CAR-04',  'B2', 'Car',       0);
 
 UPDATE ParkingSlots SET VehicleId = 'XM-07909200301-59X220345', IsOccupied = 1 WHERE BuildingId = 'B2' AND SlotType = 'Motorbike' AND IsOccupied = 0 LIMIT 1;
 UPDATE ParkingSlots SET VehicleId = 'OT-07909200401-51K20678', IsOccupied = 1 WHERE BuildingId = 'B2' AND SlotType = 'Car' AND IsOccupied = 0 LIMIT 1;
@@ -1570,3 +1642,75 @@ INSERT IGNORE INTO AmenityBookings (Id, AmenityId, ResidentId, ApartmentId, Star
     ('BK_B7_02', 'Am2', 'Res_B7_03', 'B7-F01-02', '2026-09-25 18:00:00', '2026-09-25 20:00:00', 4, 'Pending'),
     ('BK_B8_01', 'Am1', 'Res_B8_01', 'B8-F01-01', '2026-09-20 08:00:00', '2026-09-20 10:00:00', 2, 'Confirmed'),
     ('BK_B8_02', 'Am2', 'Res_B8_03', 'B8-F01-02', '2026-09-25 18:00:00', '2026-09-25 20:00:00', 4, 'Pending');
+
+-- 30. ĐỒNG BỘ ĐỦ 6 VỊ TRÍ NHÂN SỰ BQL CHO TỪNG TÒA NHÀ (B1..B8)
+-- Đưa 6 nhân sự BQL đầu tiên (Acc2..Acc7) về phụ trách trọn bộ Tòa B1 (Ruby Suites)
+UPDATE Accounts SET ManagedBuildingId = 'B1' WHERE Id IN ('Acc2', 'Acc3', 'Acc4', 'Acc5', 'Acc6', 'Acc7');
+
+-- Tạo đủ 6 vị trí (Quản lý, Kế toán, Kỹ sư vận hành, An ninh, Lễ tân, Vệ sinh) cho 7 tòa còn lại (B2..B8)
+INSERT IGNORE INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive, ManagedBuildingId) VALUES
+    -- Tòa B2 (Aqua Premier)
+    ('Acc_B2_R2', NULL, 'b2.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.manager@smartbuilding.vn', 1, 'B2'),
+    ('Acc_B2_R3', NULL, 'b2.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.ketoan@smartbuilding.vn',  1, 'B2'),
+    ('Acc_B2_R4', NULL, 'b2.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.kythuat@smartbuilding.vn', 1, 'B2'),
+    ('Acc_B2_R5', NULL, 'b2.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.anninh@smartbuilding.vn',  1, 'B2'),
+    ('Acc_B2_R6', NULL, 'b2.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.letan@smartbuilding.vn',   1, 'B2'),
+    ('Acc_B2_R7', NULL, 'b2.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b2.vesinh@smartbuilding.vn',  1, 'B2'),
+    -- Tòa B3 (Emerald Park)
+    ('Acc_B3_R2', NULL, 'b3.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.manager@smartbuilding.vn', 1, 'B3'),
+    ('Acc_B3_R3', NULL, 'b3.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.ketoan@smartbuilding.vn',  1, 'B3'),
+    ('Acc_B3_R4', NULL, 'b3.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.kythuat@smartbuilding.vn', 1, 'B3'),
+    ('Acc_B3_R5', NULL, 'b3.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.anninh@smartbuilding.vn',  1, 'B3'),
+    ('Acc_B3_R6', NULL, 'b3.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.letan@smartbuilding.vn',   1, 'B3'),
+    ('Acc_B3_R7', NULL, 'b3.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b3.vesinh@smartbuilding.vn',  1, 'B3'),
+    -- Tòa B4 (Diamond Crown)
+    ('Acc_B4_R2', NULL, 'b4.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.manager@smartbuilding.vn', 1, 'B4'),
+    ('Acc_B4_R3', NULL, 'b4.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.ketoan@smartbuilding.vn',  1, 'B4'),
+    ('Acc_B4_R4', NULL, 'b4.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.kythuat@smartbuilding.vn', 1, 'B4'),
+    ('Acc_B4_R5', NULL, 'b4.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.anninh@smartbuilding.vn',  1, 'B4'),
+    ('Acc_B4_R6', NULL, 'b4.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.letan@smartbuilding.vn',   1, 'B4'),
+    ('Acc_B4_R7', NULL, 'b4.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b4.vesinh@smartbuilding.vn',  1, 'B4'),
+    -- Tòa B5 (Sapphire Sky)
+    ('Acc_B5_R2', NULL, 'b5.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.manager@smartbuilding.vn', 1, 'B5'),
+    ('Acc_B5_R3', NULL, 'b5.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.ketoan@smartbuilding.vn',  1, 'B5'),
+    ('Acc_B5_R4', NULL, 'b5.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.kythuat@smartbuilding.vn', 1, 'B5'),
+    ('Acc_B5_R5', NULL, 'b5.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.anninh@smartbuilding.vn',  1, 'B5'),
+    ('Acc_B5_R6', NULL, 'b5.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.letan@smartbuilding.vn',   1, 'B5'),
+    ('Acc_B5_R7', NULL, 'b5.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b5.vesinh@smartbuilding.vn',  1, 'B5'),
+    -- Tòa B6 (Topaz Residence)
+    ('Acc_B6_R2', NULL, 'b6.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.manager@smartbuilding.vn', 1, 'B6'),
+    ('Acc_B6_R3', NULL, 'b6.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.ketoan@smartbuilding.vn',  1, 'B6'),
+    ('Acc_B6_R4', NULL, 'b6.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.kythuat@smartbuilding.vn', 1, 'B6'),
+    ('Acc_B6_R5', NULL, 'b6.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.anninh@smartbuilding.vn',  1, 'B6'),
+    ('Acc_B6_R6', NULL, 'b6.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.letan@smartbuilding.vn',   1, 'B6'),
+    ('Acc_B6_R7', NULL, 'b6.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b6.vesinh@smartbuilding.vn',  1, 'B6'),
+    -- Tòa B7 (Amber Garden)
+    ('Acc_B7_R2', NULL, 'b7.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.manager@smartbuilding.vn', 1, 'B7'),
+    ('Acc_B7_R3', NULL, 'b7.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.ketoan@smartbuilding.vn',  1, 'B7'),
+    ('Acc_B7_R4', NULL, 'b7.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.kythuat@smartbuilding.vn', 1, 'B7'),
+    ('Acc_B7_R5', NULL, 'b7.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.anninh@smartbuilding.vn',  1, 'B7'),
+    ('Acc_B7_R6', NULL, 'b7.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.letan@smartbuilding.vn',   1, 'B7'),
+    ('Acc_B7_R7', NULL, 'b7.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b7.vesinh@smartbuilding.vn',  1, 'B7'),
+    -- Tòa B8 (Pearl Horizon)
+    ('Acc_B8_R2', NULL, 'b8.manager', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.manager@smartbuilding.vn', 1, 'B8'),
+    ('Acc_B8_R3', NULL, 'b8.ketoan',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.ketoan@smartbuilding.vn',  1, 'B8'),
+    ('Acc_B8_R4', NULL, 'b8.kythuat', '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.kythuat@smartbuilding.vn', 1, 'B8'),
+    ('Acc_B8_R5', NULL, 'b8.anninh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.anninh@smartbuilding.vn',  1, 'B8'),
+    ('Acc_B8_R6', NULL, 'b8.letan',   '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.letan@smartbuilding.vn',   1, 'B8'),
+    ('Acc_B8_R7', NULL, 'b8.vesinh',  '$2a$11$Z8eEw.x7V0pP9Y0s8Z7aCe7.zX9Y0w1W2e3R4t5Y6u7I8o9P0a1B2', 'b8.vesinh@smartbuilding.vn',  1, 'B8');
+
+INSERT IGNORE INTO UserRoles (AccountId, RoleId) VALUES
+    ('Acc_B2_R2', 'R2'), ('Acc_B2_R3', 'R3'), ('Acc_B2_R4', 'R4'), ('Acc_B2_R5', 'R5'), ('Acc_B2_R6', 'R6'), ('Acc_B2_R7', 'R7'),
+    ('Acc_B3_R2', 'R2'), ('Acc_B3_R3', 'R3'), ('Acc_B3_R4', 'R4'), ('Acc_B3_R5', 'R5'), ('Acc_B3_R6', 'R6'), ('Acc_B3_R7', 'R7'),
+    ('Acc_B4_R2', 'R2'), ('Acc_B4_R3', 'R3'), ('Acc_B4_R4', 'R4'), ('Acc_B4_R5', 'R5'), ('Acc_B4_R6', 'R6'), ('Acc_B4_R7', 'R7'),
+    ('Acc_B5_R2', 'R2'), ('Acc_B5_R3', 'R3'), ('Acc_B5_R4', 'R4'), ('Acc_B5_R5', 'R5'), ('Acc_B5_R6', 'R6'), ('Acc_B5_R7', 'R7'),
+    ('Acc_B6_R2', 'R2'), ('Acc_B6_R3', 'R3'), ('Acc_B6_R4', 'R4'), ('Acc_B6_R5', 'R5'), ('Acc_B6_R6', 'R6'), ('Acc_B6_R7', 'R7'),
+    ('Acc_B7_R2', 'R2'), ('Acc_B7_R3', 'R3'), ('Acc_B7_R4', 'R4'), ('Acc_B7_R5', 'R5'), ('Acc_B7_R6', 'R6'), ('Acc_B7_R7', 'R7'),
+    ('Acc_B8_R2', 'R2'), ('Acc_B8_R3', 'R3'), ('Acc_B8_R4', 'R4'), ('Acc_B8_R5', 'R5'), ('Acc_B8_R6', 'R6'), ('Acc_B8_R7', 'R7');
+
+-- 31. MỘT SỐ CƯ DÂN SỞ HỮU NHIỀU CĂN HỘ (KÈM HỢP ĐỒNG CAM KẾT CHỐNG ĐẦU CƠ)
+INSERT IGNORE INTO ApartmentHistories (Id, ApartmentId, ResidentId, ContractType, StartDate, EndDate, ContractFileUrl, IsCurrent) VALUES
+    ('AH_MULTI_1', 'B2-F03-03', 'Res1',      'Owner', '2026-06-01', '2028-06-01', 'ANTI_SPECULATION:24M|Phụ lục cam kết không bán chênh giá / không đầu cơ thâu tóm', 1),
+    ('AH_MULTI_2', 'B1-F04-03', 'Res_B2_01', 'Owner', '2026-06-01', '2028-06-01', 'ANTI_SPECULATION:24M|Phụ lục cam kết không bán chênh giá / không đầu cơ thâu tóm', 1);
+
+UPDATE Apartments SET Status = 'Occupied' WHERE Id IN ('B2-F03-03', 'B1-F04-03');

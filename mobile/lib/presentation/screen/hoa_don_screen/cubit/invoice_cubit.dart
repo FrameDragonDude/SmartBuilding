@@ -21,6 +21,7 @@ class InvoiceCubit extends Cubit<InvoiceState> {
         super(InvoiceInitial());
 
   String _currentResidentId = 'Res1';
+  String? _currentApartmentId;
   Timer? _autoRefreshTimer;
 
   void _ensureAutoRefresh() {
@@ -35,6 +36,7 @@ class InvoiceCubit extends Cubit<InvoiceState> {
     try {
       final summary = await getResidentInvoicesUseCase.execute(
         residentId: _currentResidentId,
+        apartmentId: _currentApartmentId,
       );
       final prevFirstId = current.summary.invoices.isNotEmpty ? current.summary.invoices.first.id : null;
       final newFirstId = summary.invoices.isNotEmpty ? summary.invoices.first.id : null;
@@ -67,8 +69,10 @@ class InvoiceCubit extends Cubit<InvoiceState> {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   }) async {
     _currentResidentId = residentId;
+    _currentApartmentId = apartmentId;
     _ensureAutoRefresh();
     emit(InvoiceLoading());
     try {
@@ -76,6 +80,7 @@ class InvoiceCubit extends Cubit<InvoiceState> {
         residentId: residentId,
         status: status,
         year: year,
+        apartmentId: apartmentId,
       );
 
       if (summary.invoices.isNotEmpty) {

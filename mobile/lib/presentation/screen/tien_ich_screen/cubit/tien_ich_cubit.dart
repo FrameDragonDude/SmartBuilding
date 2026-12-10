@@ -22,12 +22,18 @@ class TienIchCubit extends Cubit<TienIchState> {
         amenityRepository = amenityRepository ?? AmenityRepository(),
         super(TienIchInitial());
 
-  Future<void> fetchAmenitiesData({String residentId = 'Res1', int targetTab = 0}) async {
+  String? _currentApartmentId;
+
+  Future<void> fetchAmenitiesData({String residentId = 'Res1', String? apartmentId, int targetTab = 0}) async {
+    _currentApartmentId = apartmentId ?? _currentApartmentId;
     final currentTab = state is TienIchLoaded ? (state as TienIchLoaded).activeTab : targetTab;
     emit(TienIchLoading());
     try {
       final amenities = await getAmenitiesUseCase.execute();
-      final myBookings = await amenityRepository.getMyBookings(residentId: residentId);
+      final myBookings = await amenityRepository.getMyBookings(
+        residentId: residentId,
+        apartmentId: _currentApartmentId,
+      );
       emit(TienIchLoaded(amenities: amenities, myBookings: myBookings, activeTab: currentTab));
     } catch (e) {
       emit(TienIchError(e.toString().replaceAll('Exception: ', '')));
@@ -49,20 +55,23 @@ class TienIchCubit extends Cubit<TienIchState> {
   Future<String?> bookAmenity({
     required String amenityId,
     required String residentId,
+    String? apartmentId,
     required DateTime startTime,
     required DateTime endTime,
     int numberOfGuests = 1,
   }) async {
     try {
+      final targetAptId = apartmentId ?? _currentApartmentId;
       final bookingId = await bookAmenityUseCase.execute(
         amenityId: amenityId,
         residentId: residentId,
+        apartmentId: targetAptId,
         startTime: startTime,
         endTime: endTime,
         numberOfGuests: numberOfGuests,
       );
       emit(BookingSuccessState("Đặt lịch tiện ích thành công!", bookingId: bookingId));
-      await fetchAmenitiesData(residentId: residentId, targetTab: 1);
+      await fetchAmenitiesData(residentId: residentId, apartmentId: targetAptId, targetTab: 1);
       return bookingId;
     } catch (e) {
       emit(TienIchError(e.toString().replaceAll('Exception: ', '')));

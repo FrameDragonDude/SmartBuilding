@@ -10,10 +10,10 @@ class HomeCubit extends Cubit<HomeState> {
       : getHomeDataUseCase = getHomeDataUseCase ?? GetHomeDataUseCase(HomeRepository()),
         super(HomeInitial());
 
-  Future<void> fetchHomeData({String residentId = 'Res1'}) async {
+  Future<void> fetchHomeData({String residentId = 'Res1', String? apartmentId}) async {
     emit(HomeLoading());
     try {
-      final homeData = await getHomeDataUseCase.execute(residentId: residentId);
+      final homeData = await getHomeDataUseCase.execute(residentId: residentId, apartmentId: apartmentId);
       emit(HomeLoaded(homeData));
     } catch (e) {
       emit(HomeError(e.toString().replaceAll('Exception: ', '')));

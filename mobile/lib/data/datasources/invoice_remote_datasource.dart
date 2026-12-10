@@ -8,6 +8,7 @@ abstract class IInvoiceRemoteDataSource {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   });
 
   Future<ResidentInvoiceDetailModel> getResidentInvoiceDetail(String invoiceId);
@@ -30,12 +31,14 @@ class InvoiceRemoteDataSourceImpl implements IInvoiceRemoteDataSource {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   }) async {
     try {
       final response = await apiClient.dio.get(
         ApiUrls.residentInvoices,
         queryParameters: {
           'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
           if (status != null && status.isNotEmpty) 'status': status,
           if (year != null) 'year': year,
         },

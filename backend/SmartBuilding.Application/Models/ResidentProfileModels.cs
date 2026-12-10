@@ -4,6 +4,7 @@ public class ResidentProfileDataDto
 {
     public ResidentProfileInfoDto ResidentInfo { get; set; } = new();
     public ApartmentContractInfoDto? ContractInfo { get; set; }
+    public List<ApartmentContractInfoDto> Contracts { get; set; } = new();
     public List<ResidentDocumentDto> Documents { get; set; } = new();
     public List<ResidentVehicleDto> Vehicles { get; set; } = new();
     public AccountInfoDto? AccountInfo { get; set; }

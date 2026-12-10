@@ -61,19 +61,20 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
   const loadData = async () => {
     try {
       const targetBuilding = buildingId !== 'All' ? buildingId : undefined
-      const summaryMonth = selectedMonth === 0 ? 8 : selectedMonth
+      const summaryMonth = selectedMonth === 0 ? undefined : selectedMonth
+      const summaryYear = selectedMonth === 0 ? undefined : selectedYear
       const [invData, sumData, pendData, penData, revData] = await Promise.all([
         getInvoices({
           search: search || undefined,
           filterTab: filterTab !== 'All' ? filterTab : undefined,
-          month: selectedMonth === 0 ? undefined : selectedMonth,
-          year: selectedMonth === 0 ? undefined : selectedYear,
+          month: summaryMonth,
+          year: summaryYear,
           buildingId: targetBuilding
         }),
-        getInvoiceSummary(summaryMonth, selectedYear, targetBuilding),
+        getInvoiceSummary(summaryMonth, summaryYear, targetBuilding),
         getPendingPayments(),
         getPenalties(),
-        getRevenueStructure(summaryMonth, selectedYear)
+        getRevenueStructure(summaryMonth, summaryYear)
       ])
 
       setInvoices(invData)
@@ -310,7 +311,7 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
       <section className="module-metrics" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
         <article className="module-metric blue">
           <span><Icon name="account_balance_wallet" /></span>
-          <label>TỔNG PHÁT HÀNH T08</label>
+          <label>{selectedMonth === 0 ? 'TỔNG PHÁT HÀNH (TẤT CẢ KỲ)' : `TỔNG PHÁT HÀNH T${String(selectedMonth).padStart(2, '0')}`}</label>
           <strong>{metrics.totalAmount}</strong>
           <small style={{ color: '#059669' }}>↗ +4,2% so kỳ trước</small>
         </article>
@@ -326,7 +327,7 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
           <span><Icon name="hourglass_top" /></span>
           <label>TỒN ĐỌNG TRONG HẠN</label>
           <strong>{metrics.pendingAmount}</strong>
-          <small>Hạn chót: 25/08/2026</small>
+          <small>{selectedMonth === 0 ? 'Toàn bộ các kỳ đang theo dõi' : `Hạn chót: 25/${String(selectedMonth).padStart(2, '0')}/${selectedYear}`}</small>
         </article>
 
         <article className="module-metric red">

@@ -123,6 +123,7 @@ export type ResidentDetail = {
   contractType: string | null
   contractStartDate: string | null
   contractEndDate: string | null
+  contractFileUrl: string | null
   vehicles: VehicleDto[]
   documents: DocumentDto[]
   invoices: InvoiceDto[]
@@ -155,6 +156,10 @@ export type CreateResidentPayload = {
   apartmentId: string
   contractType: string
   startDate: string
+  antiSpeculationCommitted?: boolean
+  holdingMonths?: number
+  contractNote?: string
+  contractFileUrl?: string
 }
 
 // -------------------------------------------------------------
@@ -229,6 +234,135 @@ export async function createResident(payload: CreateResidentPayload): Promise<{ 
     throw new Error(errorData?.message || errorData?.detail || 'Lỗi khi tạo mới cư dân')
   }
 
+  return result.json()
+}
+
+export type FloorOption = {
+  id: string
+  buildingId: string
+  floorNumber: number
+  totalApartments: number
+  usedArea: number
+  maxArea: number
+  remainingArea: number
+  description: string
+}
+
+export async function getBuildingFloors(buildingId: string): Promise<FloorOption[]> {
+  const result = await fetch(`${apiUrl}/buildings/${encodeURIComponent(buildingId)}/floors`)
+  if (!result.ok) throw new Error('Không thể tải danh sách tầng')
+  return result.json()
+}
+
+export async function createBuilding(payload: {
+  buildingCode: string
+  name: string
+  totalFloors: number
+  totalBasements: number
+  address: string
+}): Promise<{ id: string; message: string }> {
+  const result = await fetch(`${apiUrl}/buildings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi thêm tòa nhà')
+  }
+  return result.json()
+}
+
+export async function updateBuilding(id: string, payload: {
+  buildingCode: string
+  name: string
+  totalFloors: number
+  totalBasements: number
+  address: string
+}): Promise<{ message: string }> {
+  const result = await fetch(`${apiUrl}/buildings/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi cập nhật tòa nhà')
+  }
+  return result.json()
+}
+
+export async function deleteBuilding(id: string): Promise<{ message: string }> {
+  const result = await fetch(`${apiUrl}/buildings/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi xóa tòa nhà')
+  }
+  return result.json()
+}
+
+export async function createApartment(payload: {
+  floorId: string
+  apartmentNumber: string
+  area: number
+  roomsCount: number
+  bathroomsCount: number
+  status?: string
+}): Promise<{ id: string; message: string }> {
+  const result = await fetch(`${apiUrl}/apartments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi thêm căn hộ')
+  }
+  return result.json()
+}
+
+export async function updateApartment(id: string, payload: {
+  apartmentNumber: string
+  area: number
+  roomsCount: number
+  bathroomsCount: number
+  status: string
+}): Promise<{ message: string }> {
+  const result = await fetch(`${apiUrl}/apartments/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi cập nhật căn hộ')
+  }
+  return result.json()
+}
+
+export async function deleteApartment(id: string): Promise<{ message: string }> {
+  const result = await fetch(`${apiUrl}/apartments/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+  if (!result.ok) {
+    const err = await result.json().catch(() => null)
+    throw new Error(err?.message || 'Lỗi khi xóa căn hộ')
+  }
+  return result.json()
+}
+
+export async function updateApartmentContractFile(apartmentId: string, contractFileUrl: string): Promise<{ message: string }> {
+  const result = await fetch(`${apiUrl}/residents/${encodeURIComponent(apartmentId)}/contract`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contractFileUrl })
+  })
+  if (!result.ok) {
+    const errorData = await result.json().catch(() => null)
+    throw new Error(errorData?.message || 'Lỗi khi cập nhật ảnh hợp đồng')
+  }
   return result.json()
 }
 

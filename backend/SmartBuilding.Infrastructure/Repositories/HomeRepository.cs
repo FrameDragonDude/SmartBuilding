@@ -14,7 +14,7 @@ public class HomeRepository : IHomeRepository
         _connectionFactory = connectionFactory;
     }
 
-    public async Task<HomeDataDto> GetHomeDataAsync(string? residentId, CancellationToken cancellationToken = default)
+    public async Task<HomeDataDto> GetHomeDataAsync(string? residentId, string? apartmentId = null, CancellationToken cancellationToken = default)
     {
         // Default to 'Res1' if residentId is not provided
         residentId = string.IsNullOrWhiteSpace(residentId) ? "Res1" : residentId;
@@ -28,6 +28,8 @@ public class HomeRepository : IHomeRepository
         const string residentSql = """
             SELECT
                 r.Id AS ResidentId,
+                a.Id AS ApartmentId,
+                b.Id AS BuildingId,
                 r.FullName,
                 a.ApartmentNumber,
                 CONCAT('Tầng ', f.FloorNumber) AS FloorNumber,
@@ -43,18 +45,20 @@ public class HomeRepository : IHomeRepository
             JOIN Floors f ON f.Id = a.FloorId
             JOIN Buildings b ON b.Id = f.BuildingId
             WHERE r.Id = @residentId
-            LIMIT 1;
+            ORDER BY ah.StartDate ASC;
             """;
 
         await using (var cmd = new MySqlCommand(residentSql, connection))
         {
             cmd.Parameters.AddWithValue("@residentId", residentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-            if (await reader.ReadAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
             {
-                homeData.Resident = new ResidentHomeDto
+                homeData.Apartments.Add(new ResidentHomeDto
                 {
                     ResidentId = reader.GetString("ResidentId"),
+                    ApartmentId = reader.GetString("ApartmentId"),
+                    BuildingId = reader.GetString("BuildingId"),
                     FullName = reader.GetString("FullName"),
                     ApartmentNumber = reader.GetString("ApartmentNumber"),
                     FloorNumber = reader.GetString("FloorNumber"),
@@ -65,11 +69,17 @@ public class HomeRepository : IHomeRepository
                     StartDate = reader.GetString("StartDate"),
                     EndDate = reader.GetString("EndDate"),
                     Status = "Đang hiệu lực"
-                };
+                });
             }
+            homeData.Resident = !string.IsNullOrWhiteSpace(apartmentId)
+                ? (homeData.Apartments.FirstOrDefault(x => string.Equals(x.ApartmentId, apartmentId, StringComparison.OrdinalIgnoreCase)) ?? homeData.Apartments.FirstOrDefault())
+                : homeData.Apartments.FirstOrDefault();
         }
 
-        // 2. Latest Invoice Info
+        var activeApartmentId = homeData.Resident?.ApartmentId;
+        var activeBuildingId = homeData.Resident?.BuildingId;
+
+        // 2. Latest Invoice Info (lọc theo căn hộ đang chọn)
         const string invoiceSql = """
             SELECT
                 i.InvoiceCode,
@@ -84,6 +94,7 @@ public class HomeRepository : IHomeRepository
             JOIN ApartmentHistories ah ON ah.ApartmentId = i.ApartmentId AND ah.IsCurrent = 1
             LEFT JOIN Payments p ON p.InvoiceId = i.Id AND p.Status = 'Success'
             WHERE ah.ResidentId = @residentId
+              AND (@apartmentId IS NULL OR i.ApartmentId = @apartmentId)
             ORDER BY i.BillingYear DESC, i.BillingMonth DESC
             LIMIT 1;
             """;
@@ -91,6 +102,7 @@ public class HomeRepository : IHomeRepository
         await using (var cmd = new MySqlCommand(invoiceSql, connection))
         {
             cmd.Parameters.AddWithValue("@residentId", residentId);
+            cmd.Parameters.AddWithValue("@apartmentId", string.IsNullOrWhiteSpace(activeApartmentId) ? DBNull.Value : activeApartmentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
@@ -122,12 +134,14 @@ public class HomeRepository : IHomeRepository
                 CASE WHEN v.VehicleType = 'Car' THEN 1500000.00 ELSE 120000.00 END AS MonthlyPrice
             FROM Vehicles v
             LEFT JOIN ParkingSlots ps ON ps.VehicleId = v.Id
-            WHERE v.ResidentId = @residentId AND v.IsActive = 1;
+            WHERE v.ResidentId = @residentId AND v.IsActive = 1
+              AND (@apartmentId IS NULL OR v.ApartmentId = @apartmentId);
             """;
 
         await using (var cmd = new MySqlCommand(vehiclesSql, connection))
         {
             cmd.Parameters.AddWithValue("@residentId", residentId);
+            cmd.Parameters.AddWithValue("@apartmentId", string.IsNullOrWhiteSpace(activeApartmentId) ? DBNull.Value : activeApartmentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -160,6 +174,7 @@ public class HomeRepository : IHomeRepository
             FROM AmenityBookings ab
             JOIN Amenities am ON am.Id = ab.AmenityId
             WHERE ab.ResidentId = @residentId AND ab.Status = 'Confirmed'
+              AND (@apartmentId IS NULL OR ab.ApartmentId = @apartmentId)
             ORDER BY ab.StartTime DESC
             LIMIT 1;
             """;
@@ -167,6 +182,7 @@ public class HomeRepository : IHomeRepository
         await using (var cmd = new MySqlCommand(bookingSql, connection))
         {
             cmd.Parameters.AddWithValue("@residentId", residentId);
+            cmd.Parameters.AddWithValue("@apartmentId", string.IsNullOrWhiteSpace(activeApartmentId) ? DBNull.Value : activeApartmentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
@@ -193,11 +209,13 @@ public class HomeRepository : IHomeRepository
                     Content,
                     DATE_FORMAT(PublishDate, '%d/%m/%Y') AS PublishDate
                 FROM Notifications
-                ORDER BY PublishDate DESC
+                WHERE (@buildingId IS NULL OR BuildingId = @buildingId OR BuildingId IS NULL)
+                ORDER BY CASE WHEN BuildingId = @buildingId THEN 0 ELSE 1 END, PublishDate DESC
                 LIMIT 1;
                 """;
 
             await using var notiCmd = new MySqlCommand(notiSql, connection);
+            notiCmd.Parameters.AddWithValue("@buildingId", string.IsNullOrWhiteSpace(activeBuildingId) ? DBNull.Value : activeBuildingId);
             await using var reader = await notiCmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {

@@ -3,6 +3,7 @@ namespace SmartBuilding.Application.Models;
 public class HomeDataDto
 {
     public ResidentHomeDto? Resident { get; set; }
+    public List<ResidentHomeDto> Apartments { get; set; } = new();
     public InvoiceHomeDto? Invoice { get; set; }
     public List<VehicleHomeDto> Vehicles { get; set; } = new();
     public AmenityBookingHomeDto? UpcomingBooking { get; set; }
@@ -12,6 +13,8 @@ public class HomeDataDto
 public class ResidentHomeDto
 {
     public string ResidentId { get; set; } = string.Empty;
+    public string ApartmentId { get; set; } = string.Empty;
+    public string BuildingId { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string ApartmentNumber { get; set; } = string.Empty;
     public string FloorNumber { get; set; } = string.Empty;

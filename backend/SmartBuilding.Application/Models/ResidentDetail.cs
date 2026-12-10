@@ -47,6 +47,7 @@ public sealed record ResidentDetail(
     string? ContractType,
     DateTime? ContractStartDate,
     DateTime? ContractEndDate,
+    string? ContractFileUrl,
     IReadOnlyList<VehicleDto> Vehicles,
     IReadOnlyList<DocumentDto> Documents,
     IReadOnlyList<InvoiceDto> Invoices);

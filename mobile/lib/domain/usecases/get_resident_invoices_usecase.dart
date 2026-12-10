@@ -10,11 +10,13 @@ class GetResidentInvoicesUseCase {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   }) async {
     return await repository.getResidentInvoices(
       residentId: residentId,
       status: status,
       year: year,
+      apartmentId: apartmentId,
     );
   }
 }

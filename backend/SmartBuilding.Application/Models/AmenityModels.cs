@@ -53,6 +53,7 @@ public class CreateAmenityBookingRequest
 {
     public string AmenityId { get; set; } = string.Empty;
     public string ResidentId { get; set; } = string.Empty;
+    public string? ApartmentId { get; set; }
     public DateTime StartTime { get; set; }
     public DateTime EndTime { get; set; }
     public int NumberOfGuests { get; set; } = 1;

@@ -25,6 +25,266 @@ if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapGet("/api/buildings", async (IResidentRepository repository, CancellationToken token) =>
     Results.Ok(await repository.GetBuildingsAsync(token)));
 
+app.MapGet("/api/buildings/{buildingId}/floors", async (
+    string buildingId,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+
+    // Tự động đảm bảo có đủ tầng 1..TotalFloors cho tòa nhà nếu DB mẫu chỉ mới seed vài tầng đầu
+    const string bldSql = "SELECT Name, TotalFloors FROM Buildings WHERE Id = @BuildingId LIMIT 1;";
+    string? bldName = null;
+    int totalFloors = 0;
+    await using (var bCmd = new MySqlConnector.MySqlCommand(bldSql, conn))
+    {
+        bCmd.Parameters.AddWithValue("@BuildingId", buildingId);
+        await using var bReader = await bCmd.ExecuteReaderAsync(token);
+        if (await bReader.ReadAsync(token))
+        {
+            bldName = bReader.GetString("Name");
+            totalFloors = bReader.GetInt32("TotalFloors");
+        }
+    }
+
+    if (totalFloors > 0 && !string.IsNullOrEmpty(bldName))
+    {
+        for (var f = 1; f <= totalFloors; f++)
+        {
+            const string ensureSql = """
+                INSERT IGNORE INTO Floors (Id, BuildingId, FloorNumber, TotalApartments, Description)
+                VALUES (@Id, @BuildingId, @FloorNumber, 0, @Desc);
+                """;
+            await using var eCmd = new MySqlConnector.MySqlCommand(ensureSql, conn);
+            eCmd.Parameters.AddWithValue("@Id", $"{buildingId}-F{f:D2}");
+            eCmd.Parameters.AddWithValue("@BuildingId", buildingId);
+            eCmd.Parameters.AddWithValue("@FloorNumber", f);
+            eCmd.Parameters.AddWithValue("@Desc", $"{bldName} - Tầng {f}");
+            await eCmd.ExecuteNonQueryAsync(token);
+        }
+    }
+
+    const string sql = """
+        SELECT f.Id, f.BuildingId, f.FloorNumber,
+               COUNT(a.Id) AS TotalApartments,
+               COALESCE(SUM(a.Area), 0) AS UsedArea,
+               f.Description
+        FROM Floors f
+        LEFT JOIN Apartments a ON a.FloorId = f.Id
+        WHERE f.BuildingId = @BuildingId
+        GROUP BY f.Id, f.BuildingId, f.FloorNumber, f.Description
+        ORDER BY f.FloorNumber ASC;
+        """;
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, conn);
+    cmd.Parameters.AddWithValue("@BuildingId", buildingId);
+    var floors = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        var usedArea = reader.GetDecimal("UsedArea");
+        var maxFloorArea = 480m;
+        floors.Add(new
+        {
+            Id = reader.GetString("Id"),
+            BuildingId = reader.GetString("BuildingId"),
+            FloorNumber = reader.GetInt32("FloorNumber"),
+            TotalApartments = reader.GetInt32("TotalApartments"),
+            UsedArea = usedArea,
+            MaxArea = maxFloorArea,
+            RemainingArea = Math.Max(0m, maxFloorArea - usedArea),
+            Description = reader.IsDBNull(reader.GetOrdinal("Description")) ? $"Tầng {reader.GetInt32("FloorNumber")}" : reader.GetString("Description")
+        });
+    }
+    return Results.Ok(floors);
+});
+
+app.MapPost("/api/buildings", async (
+    SaveBuildingBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.BuildingCode) || string.IsNullOrWhiteSpace(body.Name))
+        return Results.BadRequest(new { message = "Mã tòa nhà và tên tòa nhà không được để trống" });
+    if (body.TotalFloors <= 0)
+        return Results.BadRequest(new { message = "Số tầng phải lớn hơn 0" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    await using var tx = await conn.BeginTransactionAsync(token);
+    try
+    {
+        var id = "B_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        const string insertBld = """
+            INSERT INTO Buildings (Id, BuildingCode, Name, TotalFloors, TotalBasements, Address, CreatedAt)
+            VALUES (@Id, @Code, @Name, @Floors, @Basements, @Address, NOW(6));
+            """;
+        await using (var cmd = new MySqlConnector.MySqlCommand(insertBld, conn, tx))
+        {
+            cmd.Parameters.AddWithValue("@Id", id);
+            cmd.Parameters.AddWithValue("@Code", body.BuildingCode.Trim().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("@Name", body.Name.Trim());
+            cmd.Parameters.AddWithValue("@Floors", body.TotalFloors);
+            cmd.Parameters.AddWithValue("@Basements", Math.Max(0, body.TotalBasements));
+            cmd.Parameters.AddWithValue("@Address", string.IsNullOrWhiteSpace(body.Address) ? "Khu đô thị SmartBuilding" : body.Address.Trim());
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        for (var f = 1; f <= body.TotalFloors; f++)
+        {
+            const string insertFloor = """
+                INSERT INTO Floors (Id, BuildingId, FloorNumber, TotalApartments, Description)
+                VALUES (@Id, @BuildingId, @FloorNumber, 0, @Desc);
+                """;
+            await using var fCmd = new MySqlConnector.MySqlCommand(insertFloor, conn, tx);
+            fCmd.Parameters.AddWithValue("@Id", $"{id}-F{f:D2}");
+            fCmd.Parameters.AddWithValue("@BuildingId", id);
+            fCmd.Parameters.AddWithValue("@FloorNumber", f);
+            fCmd.Parameters.AddWithValue("@Desc", $"{body.Name.Trim()} - Tầng {f}");
+            await fCmd.ExecuteNonQueryAsync(token);
+        }
+
+        await tx.CommitAsync(token);
+        return Results.Created($"/api/buildings/{id}", new { id, message = $"Đã thêm tòa nhà {body.Name.Trim()} ({body.TotalFloors} tầng)!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        await tx.RollbackAsync(token);
+        return Results.BadRequest(new { message = "Mã tòa nhà đã tồn tại!" });
+    }
+    catch (Exception ex)
+    {
+        await tx.RollbackAsync(token);
+        return Results.Problem(detail: ex.Message, statusCode: 500, title: "Lỗi thêm tòa nhà");
+    }
+});
+
+app.MapPut("/api/buildings/{id}", async (
+    string id,
+    SaveBuildingBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.BuildingCode) || string.IsNullOrWhiteSpace(body.Name))
+        return Results.BadRequest(new { message = "Mã tòa nhà và tên tòa nhà không được để trống" });
+    if (body.TotalFloors <= 0)
+        return Results.BadRequest(new { message = "Số tầng phải lớn hơn 0" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    await using var tx = await conn.BeginTransactionAsync(token);
+    try
+    {
+        const string updateSql = """
+            UPDATE Buildings
+            SET BuildingCode = @Code, Name = @Name, TotalFloors = @Floors,
+                TotalBasements = @Basements, Address = @Address
+            WHERE Id = @Id;
+            """;
+        await using (var cmd = new MySqlConnector.MySqlCommand(updateSql, conn, tx))
+        {
+            cmd.Parameters.AddWithValue("@Id", id);
+            cmd.Parameters.AddWithValue("@Code", body.BuildingCode.Trim().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("@Name", body.Name.Trim());
+            cmd.Parameters.AddWithValue("@Floors", body.TotalFloors);
+            cmd.Parameters.AddWithValue("@Basements", Math.Max(0, body.TotalBasements));
+            cmd.Parameters.AddWithValue("@Address", string.IsNullOrWhiteSpace(body.Address) ? "Khu đô thị SmartBuilding" : body.Address.Trim());
+            var rows = await cmd.ExecuteNonQueryAsync(token);
+            if (rows == 0)
+            {
+                await tx.RollbackAsync(token);
+                return Results.NotFound(new { message = "Không tìm thấy tòa nhà" });
+            }
+        }
+
+        for (var f = 1; f <= body.TotalFloors; f++)
+        {
+            const string ensureFloor = """
+                INSERT IGNORE INTO Floors (Id, BuildingId, FloorNumber, TotalApartments, Description)
+                VALUES (@Id, @BuildingId, @FloorNumber, 0, @Desc);
+                """;
+            await using var fCmd = new MySqlConnector.MySqlCommand(ensureFloor, conn, tx);
+            fCmd.Parameters.AddWithValue("@Id", $"{id}-F{f:D2}");
+            fCmd.Parameters.AddWithValue("@BuildingId", id);
+            fCmd.Parameters.AddWithValue("@FloorNumber", f);
+            fCmd.Parameters.AddWithValue("@Desc", $"{body.Name.Trim()} - Tầng {f}");
+            await fCmd.ExecuteNonQueryAsync(token);
+        }
+
+        await tx.CommitAsync(token);
+        return Results.Ok(new { message = $"Đã cập nhật tòa nhà {body.Name.Trim()}!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        await tx.RollbackAsync(token);
+        return Results.BadRequest(new { message = "Mã tòa nhà bị trùng!" });
+    }
+});
+
+app.MapDelete("/api/buildings/{id}", async (
+    string id,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    await using var tx = await conn.BeginTransactionAsync(token);
+    try
+    {
+        const string checkSql = """
+            SELECT COUNT(*)
+            FROM Apartments a
+            JOIN Floors f ON f.Id = a.FloorId
+            WHERE f.BuildingId = @Id AND a.Status = 'Occupied';
+            """;
+        await using (var chk = new MySqlConnector.MySqlCommand(checkSql, conn, tx))
+        {
+            chk.Parameters.AddWithValue("@Id", id);
+            var occupied = Convert.ToInt32(await chk.ExecuteScalarAsync(token));
+            if (occupied > 0)
+            {
+                await tx.RollbackAsync(token);
+                return Results.BadRequest(new { message = $"Không thể xóa tòa nhà vì vẫn còn {occupied} căn hộ đang có cư dân ở!" });
+            }
+        }
+
+        const string delAptsSql = """
+            DELETE a FROM Apartments a
+            JOIN Floors f ON f.Id = a.FloorId
+            WHERE f.BuildingId = @Id;
+            """;
+        await using (var delApts = new MySqlConnector.MySqlCommand(delAptsSql, conn, tx))
+        {
+            delApts.Parameters.AddWithValue("@Id", id);
+            await delApts.ExecuteNonQueryAsync(token);
+        }
+
+        const string delBldSql = "DELETE FROM Buildings WHERE Id = @Id;";
+        await using (var delBld = new MySqlConnector.MySqlCommand(delBldSql, conn, tx))
+        {
+            delBld.Parameters.AddWithValue("@Id", id);
+            var rows = await delBld.ExecuteNonQueryAsync(token);
+            if (rows == 0)
+            {
+                await tx.RollbackAsync(token);
+                return Results.NotFound(new { message = "Không tìm thấy tòa nhà" });
+            }
+        }
+
+        await tx.CommitAsync(token);
+        return Results.Ok(new { message = "Đã xóa tòa nhà thành công!" });
+    }
+    catch (Exception ex)
+    {
+        await tx.RollbackAsync(token);
+        return Results.BadRequest(new { message = "Không thể xóa tòa nhà do còn dữ liệu liên quan: " + ex.Message });
+    }
+});
+
 
 // 1. CƯ DÂN & CĂN HỘ (RESIDENTS & APARTMENTS)
 
@@ -76,6 +336,195 @@ app.MapGet("/api/apartments", async (
     CancellationToken token) =>
     Results.Ok(await repository.GetApartmentsAsync(buildingId, token)));
 
+app.MapPost("/api/apartments", async (
+    SaveApartmentBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.FloorId) || string.IsNullOrWhiteSpace(body.ApartmentNumber))
+        return Results.BadRequest(new { message = "Vui lòng chọn tầng và nhập mã căn hộ!" });
+    if (body.RoomsCount < 1 || body.BathroomsCount < 1)
+        return Results.BadRequest(new { message = "Mỗi căn hộ bắt buộc phải có ít nhất 1 phòng ngủ, 1 WC, 1 phòng khách và 1 nhà bếp!" });
+    var minRequiredArea = Math.Max(35m, 18m + (body.RoomsCount * 10m) + (body.BathroomsCount * 4m));
+    if (body.Area < minRequiredArea || body.Area > 150)
+        return Results.BadRequest(new { message = $"Với {body.RoomsCount} PN + {body.BathroomsCount} WC (kèm 1 PK + 1 Bếp), diện tích phải từ {minRequiredArea:0} m² đến 150 m²!" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    try
+    {
+        const string countFloorSql = "SELECT COUNT(*), COALESCE(SUM(Area), 0) FROM Apartments WHERE FloorId = @FloorId;";
+        await using (var countCmd = new MySqlConnector.MySqlCommand(countFloorSql, conn))
+        {
+            countCmd.Parameters.AddWithValue("@FloorId", body.FloorId.Trim());
+            await using var fReader = await countCmd.ExecuteReaderAsync(token);
+            if (await fReader.ReadAsync(token))
+            {
+                var existingOnFloor = fReader.GetInt32(0);
+                var usedArea = fReader.GetDecimal(1);
+                if (existingOnFloor >= 4)
+                {
+                    return Results.BadRequest(new { message = "Mỗi tầng chỉ được phép có tối đa 4 căn hộ! Tầng này đã đủ 4/4 căn." });
+                }
+                if (usedArea + body.Area > 480m)
+                {
+                    var remainingArea = Math.Max(0m, 480m - usedArea);
+                    return Results.BadRequest(new { message = $"Tổng diện tích sàn mỗi tầng tối đa 480 m²! Tầng này hiện còn trống {remainingArea:0.##} m²." });
+                }
+            }
+        }
+
+        var id = "APT_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var status = string.IsNullOrWhiteSpace(body.Status) ? "Available" : body.Status.Trim();
+        const string sql = """
+            INSERT INTO Apartments (Id, FloorId, ApartmentNumber, Area, RoomsCount, BathroomsCount, Status, Version)
+            VALUES (@Id, @FloorId, @Number, @Area, @Rooms, @Baths, @Status, 1);
+            """;
+        await using (var cmd = new MySqlConnector.MySqlCommand(sql, conn))
+        {
+            cmd.Parameters.AddWithValue("@Id", id);
+            cmd.Parameters.AddWithValue("@FloorId", body.FloorId.Trim());
+            cmd.Parameters.AddWithValue("@Number", body.ApartmentNumber.Trim().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("@Area", body.Area);
+            cmd.Parameters.AddWithValue("@Rooms", Math.Max(0, body.RoomsCount));
+            cmd.Parameters.AddWithValue("@Baths", Math.Max(0, body.BathroomsCount));
+            cmd.Parameters.AddWithValue("@Status", status);
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        const string syncFloorSql = "UPDATE Floors SET TotalApartments = (SELECT COUNT(*) FROM Apartments WHERE FloorId = @FloorId) WHERE Id = @FloorId;";
+        await using (var syncCmd = new MySqlConnector.MySqlCommand(syncFloorSql, conn))
+        {
+            syncCmd.Parameters.AddWithValue("@FloorId", body.FloorId.Trim());
+            await syncCmd.ExecuteNonQueryAsync(token);
+        }
+
+        return Results.Created($"/api/apartments/{id}", new { id, message = $"Đã thêm căn hộ {body.ApartmentNumber.Trim().ToUpperInvariant()}!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        return Results.BadRequest(new { message = "Mã căn hộ này đã tồn tại trên tầng được chọn!" });
+    }
+});
+
+app.MapPut("/api/apartments/{id}", async (
+    string id,
+    SaveApartmentBody body,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.ApartmentNumber))
+        return Results.BadRequest(new { message = "Mã căn hộ không được để trống!" });
+    if (body.RoomsCount < 1 || body.BathroomsCount < 1)
+        return Results.BadRequest(new { message = "Mỗi căn hộ bắt buộc phải có ít nhất 1 phòng ngủ, 1 WC, 1 phòng khách và 1 nhà bếp!" });
+    var minRequiredArea = Math.Max(35m, 18m + (body.RoomsCount * 10m) + (body.BathroomsCount * 4m));
+    if (body.Area < minRequiredArea || body.Area > 150)
+        return Results.BadRequest(new { message = $"Với {body.RoomsCount} PN + {body.BathroomsCount} WC (kèm 1 PK + 1 Bếp), diện tích phải từ {minRequiredArea:0} m² đến 150 m²!" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    await using var tx = await conn.BeginTransactionAsync(token);
+    try
+    {
+        const string checkAreaSql = """
+            SELECT COALESCE(SUM(a2.Area), 0)
+            FROM Apartments a1
+            JOIN Apartments a2 ON a2.FloorId = a1.FloorId AND a2.Id <> a1.Id
+            WHERE a1.Id = @Id;
+            """;
+        await using (var areaCmd = new MySqlConnector.MySqlCommand(checkAreaSql, conn, tx))
+        {
+            areaCmd.Parameters.AddWithValue("@Id", id);
+            var otherArea = Convert.ToDecimal(await areaCmd.ExecuteScalarAsync(token));
+            if (otherArea + body.Area > 480m)
+            {
+                await tx.RollbackAsync(token);
+                var maxAllowed = Math.Max(0m, 480m - otherArea);
+                return Results.BadRequest(new { message = $"Tổng diện tích sàn tầng tối đa 480 m²! Diện tích tối đa cho phép của căn này là {maxAllowed:0.##} m²." });
+            }
+        }
+        var status = string.IsNullOrWhiteSpace(body.Status) ? "Available" : body.Status.Trim();
+        const string sql = """
+            UPDATE Apartments
+            SET ApartmentNumber = @Number,
+                Area = @Area,
+                RoomsCount = @Rooms,
+                BathroomsCount = @Baths,
+                Status = @Status,
+                Version = Version + 1
+            WHERE Id = @Id;
+            """;
+        await using (var cmd = new MySqlConnector.MySqlCommand(sql, conn, tx))
+        {
+            cmd.Parameters.AddWithValue("@Id", id);
+            cmd.Parameters.AddWithValue("@Number", body.ApartmentNumber.Trim().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("@Area", body.Area);
+            cmd.Parameters.AddWithValue("@Rooms", Math.Max(0, body.RoomsCount));
+            cmd.Parameters.AddWithValue("@Baths", Math.Max(0, body.BathroomsCount));
+            cmd.Parameters.AddWithValue("@Status", status);
+            var rows = await cmd.ExecuteNonQueryAsync(token);
+            if (rows == 0)
+            {
+                await tx.RollbackAsync(token);
+                return Results.NotFound(new { message = "Không tìm thấy căn hộ" });
+            }
+        }
+
+        if (string.Equals(status, "Available", StringComparison.OrdinalIgnoreCase))
+        {
+            const string clearHistSql = "UPDATE ApartmentHistories SET IsCurrent = 0 WHERE ApartmentId = @Id AND IsCurrent = 1;";
+            await using var hCmd = new MySqlConnector.MySqlCommand(clearHistSql, conn, tx);
+            hCmd.Parameters.AddWithValue("@Id", id);
+            await hCmd.ExecuteNonQueryAsync(token);
+        }
+
+        await tx.CommitAsync(token);
+        return Results.Ok(new { message = $"Đã cập nhật căn hộ {body.ApartmentNumber.Trim().ToUpperInvariant()}!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        await tx.RollbackAsync(token);
+        return Results.BadRequest(new { message = "Mã căn hộ bị trùng trên cùng tầng!" });
+    }
+});
+
+app.MapDelete("/api/apartments/{id}", async (
+    string id,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+    try
+    {
+        const string checkSql = "SELECT COUNT(*) FROM ApartmentHistories WHERE ApartmentId = @Id AND IsCurrent = 1;";
+        await using (var chk = new MySqlConnector.MySqlCommand(checkSql, conn))
+        {
+            chk.Parameters.AddWithValue("@Id", id);
+            var active = Convert.ToInt32(await chk.ExecuteScalarAsync(token));
+            if (active > 0)
+            {
+                return Results.BadRequest(new { message = "Không thể xóa căn hộ đang có cư dân sinh sống! Hãy chuyển trạng thái về Trống trước." });
+            }
+        }
+
+        const string delSql = "DELETE FROM Apartments WHERE Id = @Id;";
+        await using var cmd = new MySqlConnector.MySqlCommand(delSql, conn);
+        cmd.Parameters.AddWithValue("@Id", id);
+        var rows = await cmd.ExecuteNonQueryAsync(token);
+        return rows > 0
+            ? Results.Ok(new { message = "Đã xóa căn hộ thành công!" })
+            : Results.NotFound(new { message = "Không tìm thấy căn hộ" });
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { message = "Không thể xóa căn hộ do đã phát sinh hóa đơn/hợp đồng liên quan: " + ex.Message });
+    }
+});
+
 app.MapPost("/api/residents", async (
     CreateResidentRequest request,
     IResidentRepository repository,
@@ -95,10 +544,31 @@ app.MapPost("/api/residents", async (
         var id = await repository.CreateResidentAsync(request, token);
         return Results.Created($"/api/residents/{request.ApartmentId}/detail", new { id, message = "Thêm mới cư dân thành công!" });
     }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
+    }
     catch (Exception ex)
     {
         return Results.Problem(detail: ex.Message, statusCode: 500, title: "Lỗi thêm cư dân");
     }
+});
+
+app.MapPut("/api/residents/{apartmentId}/contract", async (
+    string apartmentId,
+    UpdateContractFileBody body,
+    IResidentRepository repository,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(body.ContractFileUrl))
+    {
+        return Results.BadRequest(new { message = "Đường dẫn ảnh hợp đồng không được để trống" });
+    }
+
+    var updated = await repository.UpdateContractFileAsync(apartmentId, body.ContractFileUrl, token);
+    return updated
+        ? Results.Ok(new { message = "Đã cập nhật ảnh hợp đồng thành công!" })
+        : Results.NotFound(new { message = "Không tìm thấy hợp đồng hiện tại của căn hộ này" });
 });
 
 
@@ -204,9 +674,10 @@ app.MapGet("/api/invoices/resident", async (
     string? residentId,
     string? status,
     int? year,
+    string? apartmentId,
     IInvoiceRepository repository,
     CancellationToken token) =>
-    Results.Ok(await repository.GetResidentInvoicesAsync(residentId, status, year, token)));
+    Results.Ok(await repository.GetResidentInvoicesAsync(residentId, status, year, token, apartmentId)));
 
 app.MapGet("/api/invoices/{invoiceId}/resident-detail", async (
     string invoiceId,
@@ -560,9 +1031,10 @@ app.MapPut("/api/complaints/{id}/status", async (
 
 app.MapGet("/api/home", async (
     string? residentId,
+    string? apartmentId,
     IHomeRepository repository,
     CancellationToken token) =>
-    Results.Ok(await repository.GetHomeDataAsync(residentId, token)));
+    Results.Ok(await repository.GetHomeDataAsync(residentId, apartmentId, token)));
 
 
 // 8. XÁC THỰC & TÀI KHOẢN (AUTH & ACCOUNTS)
@@ -730,9 +1202,10 @@ app.MapGet("/api/amenities", async (
 
 app.MapGet("/api/amenities/my-bookings", async (
     string? residentId,
+    string? apartmentId,
     IAmenityRepository repository,
     CancellationToken token) =>
-    Results.Ok(await repository.GetMyBookingsAsync(residentId ?? "Res1", token)));
+    Results.Ok(await repository.GetMyBookingsAsync(residentId ?? "Res1", apartmentId, token)));
 
 app.MapGet("/api/amenities/bookings/latest-detail", async (
     string? residentId,
@@ -2055,3 +2528,6 @@ public record CreateCustomPermRequest(string PermName, bool IsAction = true, str
 public record CustomPermMeta(string Id, string Name, bool IsAction);
 public record ForgotPasswordRequest(string Identifier);
 public record ResetPasswordRequest(string Identifier, string Otp, string NewPassword);
+public record UpdateContractFileBody(string ContractFileUrl);
+public record SaveBuildingBody(string BuildingCode, string Name, int TotalFloors, int TotalBasements, string? Address);
+public record SaveApartmentBody(string? FloorId, string ApartmentNumber, decimal Area, int RoomsCount, int BathroomsCount, string? Status);

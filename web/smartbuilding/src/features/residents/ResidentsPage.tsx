@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { Icon } from '../../components/Icon'
 import {
   getResidents,
@@ -6,12 +6,24 @@ import {
   getResidentMetrics,
   getApartments,
   createResident,
+  updateApartmentContractFile,
+  uploadImageFile,
   getViewingRequests,
   updateViewingRequestStatus,
+  getBuildings,
+  getBuildingFloors,
+  createBuilding,
+  updateBuilding,
+  deleteBuilding,
+  createApartment,
+  updateApartment,
+  deleteApartment,
   type Resident,
   type ResidentDetail,
   type ResidentSummaryMetrics,
   type ApartmentOption,
+  type BuildingItem,
+  type FloorOption,
   type CreateResidentPayload,
   type ViewingRequestItem
 } from '../../data/api'
@@ -55,6 +67,8 @@ export function ResidentsPage({
   // Create Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [uploadingContract, setUploadingContract] = useState(false)
+  const [contractUploadError, setContractUploadError] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   const [createSuccess, setCreateSuccess] = useState<string | null>(null)
 
@@ -67,7 +81,11 @@ export function ResidentsPage({
     gender: 'Nam',
     apartmentId: '',
     contractType: 'Owner',
-    startDate: new Date().toISOString().slice(0, 10)
+    startDate: new Date().toISOString().slice(0, 10),
+    antiSpeculationCommitted: false,
+    holdingMonths: 24,
+    contractNote: '',
+    contractFileUrl: ''
   })
 
   // Sync external query prop
@@ -94,10 +112,43 @@ export function ResidentsPage({
   const [viewingRequests, setViewingRequests] = useState<ViewingRequestItem[]>([])
   const [isViewingModalOpen, setIsViewingModalOpen] = useState(false)
 
+  // Building CRUD Modal
+  const [isBuildingModalOpen, setIsBuildingModalOpen] = useState(false)
+  const [buildingsList, setBuildingsList] = useState<BuildingItem[]>([])
+  const [editingBuildingId, setEditingBuildingId] = useState<string | null>(null)
+  const [buildingForm, setBuildingForm] = useState({
+    buildingCode: '',
+    name: '',
+    totalFloors: 10,
+    totalBasements: 2,
+    address: ''
+  })
+  const [buildingMsg, setBuildingMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
+
+  // Apartment CRUD Modal
+  const [isAptModalOpen, setIsAptModalOpen] = useState(false)
+  const [editingAptId, setEditingAptId] = useState<string | null>(null)
+  const [aptBuildingId, setAptBuildingId] = useState('')
+  const [aptFloors, setAptFloors] = useState<FloorOption[]>([])
+  const [aptForm, setAptForm] = useState({
+    floorId: '',
+    apartmentNumber: '',
+    area: 35,
+    roomsCount: 1,
+    bathroomsCount: 1,
+    status: 'Available'
+  })
+  const [aptMsg, setAptMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
+
+  const loadSeqRef = useRef(0)
+
   const loadData = async () => {
+    const seq = ++loadSeqRef.current
     try {
-      const targetBuilding = buildingFilter !== 'All' ? buildingFilter : (buildingId !== 'All' ? buildingId : undefined)
-      const [resData, metricData, aptData, vrData] = await Promise.all([
+      const targetBuilding = buildingId && buildingId !== 'All'
+        ? buildingId
+        : (buildingFilter !== 'All' ? buildingFilter : undefined)
+      const [resData, metricData, aptData, vrData, bldData] = await Promise.all([
         getResidents({
           search: search || undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
@@ -106,9 +157,15 @@ export function ResidentsPage({
         }),
         getResidentMetrics(targetBuilding),
         getApartments(targetBuilding),
-        getViewingRequests(targetBuilding).catch(() => [])
+        getViewingRequests(targetBuilding).catch(() => []),
+        getBuildings().catch(() => [])
       ])
+      if (seq !== loadSeqRef.current) return
       setViewingRequests(vrData)
+      setBuildingsList(bldData)
+      if (!aptBuildingId && bldData.length > 0) {
+        setAptBuildingId(bldData[0].id)
+      }
 
       setItems(resData)
       setMetrics(metricData)
@@ -180,6 +237,7 @@ export function ResidentsPage({
             contractType: item.contractType,
             contractStartDate: '2024-01-01',
             contractEndDate: null,
+            contractFileUrl: null,
             vehicles: item.residentId ? [
               { id: 'V1', vehicleType: 'Motorbike', licensePlate: '59E1-123.45', rfidCardCode: 'RFID-MB-001', brand: 'Honda' }
             ] : [],
@@ -365,6 +423,41 @@ export function ResidentsPage({
             </button>
             <button
               className="secondary-button"
+              onClick={async () => {
+                setBuildingMsg(null)
+                setEditingBuildingId(null)
+                setBuildingForm({ buildingCode: '', name: '', totalFloors: 10, totalBasements: 2, address: '' })
+                setIsBuildingModalOpen(true)
+                const blds = await getBuildings().catch(() => buildingsList)
+                if (blds.length > 0) setBuildingsList(blds)
+              }}
+              title="Thêm, sửa, xóa tòa nhà trong hệ thống"
+            >
+              <Icon name="domain" /> Tòa nhà ({buildingsList.length})
+            </button>
+            <button
+              className="secondary-button"
+              onClick={async () => {
+                setAptMsg(null)
+                setEditingAptId(null)
+                setAptForm({ floorId: '', apartmentNumber: '', area: 35, roomsCount: 1, bathroomsCount: 1, status: 'Available' })
+                setIsAptModalOpen(true)
+                const blds = buildingsList.length > 0 ? buildingsList : await getBuildings().catch(() => [])
+                if (blds.length > 0) setBuildingsList(blds)
+                const bId = (buildingFilter !== 'All' ? buildingFilter : blds[0]?.id) || ''
+                setAptBuildingId(bId)
+                if (bId) {
+                  const floors = await getBuildingFloors(bId).catch(() => [])
+                  setAptFloors(floors)
+                  if (floors.length > 0) setAptForm(prev => ({ ...prev, floorId: floors[0].id }))
+                }
+              }}
+              title="Thêm căn hộ mới vào quỹ căn"
+            >
+              <Icon name="add_home" /> Thêm căn hộ
+            </button>
+            <button
+              className="secondary-button"
               onClick={() => setIsViewingModalOpen(true)}
               title="Xem danh sách khách hàng đăng ký tham quan nhà mẫu từ trang chủ"
             >
@@ -541,7 +634,50 @@ export function ResidentsPage({
 
               {/* Thông tin căn hộ */}
               <div className="detail-section">
-                <h4><Icon name="apartment" /> Căn hộ & Vị trí</h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <h4 style={{ margin: 0 }}><Icon name="apartment" /> Căn hộ &amp; Vị trí</h4>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      style={{ fontSize: '11px', padding: '4px 8px' }}
+                      onClick={() => {
+                        setAptMsg(null)
+                        setEditingAptId(residentDetail.apartmentId)
+                        setAptForm({
+                          floorId: '',
+                          apartmentNumber: residentDetail.apartmentNumber,
+                          area: residentDetail.area,
+                          roomsCount: residentDetail.roomsCount,
+                          bathroomsCount: residentDetail.bathroomsCount,
+                          status: residentDetail.apartmentStatus
+                        })
+                        setIsAptModalOpen(true)
+                      }}
+                    >
+                      <Icon name="edit" /> Sửa căn
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      style={{ fontSize: '11px', padding: '4px 8px', color: '#dc2626', borderColor: '#fecaca' }}
+                      onClick={async () => {
+                        if (!confirm(`Xác nhận xóa căn hộ ${residentDetail.apartmentNumber}?`)) return
+                        try {
+                          const res = await deleteApartment(residentDetail.apartmentId)
+                          alert(res.message)
+                          setSelectedApartmentId(null)
+                          setResidentDetail(null)
+                          await loadData()
+                        } catch (err) {
+                          alert(err instanceof Error ? err.message : 'Không thể xóa căn hộ')
+                        }
+                      }}
+                    >
+                      <Icon name="delete" /> Xóa căn
+                    </button>
+                  </div>
+                </div>
                 <div className="detail-grid">
                   <div className="detail-item">
                     <span>Số căn</span>
@@ -570,41 +706,133 @@ export function ResidentsPage({
 
               {/* Thông tin cư dân & Hợp đồng */}
               {residentDetail.fullName ? (
-                <div className="detail-section">
-                  <h4><Icon name="badge" /> Thông tin cư dân & Liên hệ</h4>
-                  <div className="detail-grid">
-                    <div className="detail-item">
-                      <span>Họ và tên</span>
-                      <strong>{residentDetail.fullName}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>CCCD / Định danh</span>
-                      <strong>{residentDetail.identityCardNumber || 'Chưa cập nhật'}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Số điện thoại</span>
-                      <strong>{residentDetail.phoneNumber || 'Chưa cập nhật'}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Email</span>
-                      <strong>{residentDetail.email || 'Chưa có'}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Loại hợp đồng</span>
-                      <strong className="badge blue">
-                        {residentDetail.contractType === 'Owner' ? 'Chủ sở hữu' : 'Khách thuê'}
-                      </strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Ngày bắt đầu</span>
-                      <strong>
-                        {residentDetail.contractStartDate
-                          ? new Date(residentDetail.contractStartDate).toLocaleDateString('vi-VN')
-                          : 'Không rõ'}
-                      </strong>
+                <>
+                  <div className="detail-section">
+                    <h4><Icon name="badge" /> Thông tin cư dân & Liên hệ</h4>
+                    <div className="detail-grid">
+                      <div className="detail-item">
+                        <span>Họ và tên</span>
+                        <strong>{residentDetail.fullName}</strong>
+                      </div>
+                      <div className="detail-item">
+                        <span>CCCD / Định danh</span>
+                        <strong>{residentDetail.identityCardNumber || 'Chưa cập nhật'}</strong>
+                      </div>
+                      <div className="detail-item">
+                        <span>Số điện thoại</span>
+                        <strong>{residentDetail.phoneNumber || 'Chưa cập nhật'}</strong>
+                      </div>
+                      <div className="detail-item">
+                        <span>Email</span>
+                        <strong>{residentDetail.email || 'Chưa có'}</strong>
+                      </div>
+                      <div className="detail-item">
+                        <span>Loại hợp đồng</span>
+                        <strong className="badge blue">
+                          {residentDetail.contractType === 'Owner' ? 'Chủ sở hữu' : 'Khách thuê'}
+                        </strong>
+                      </div>
+                      <div className="detail-item">
+                        <span>Ngày bắt đầu</span>
+                        <strong>
+                          {residentDetail.contractStartDate
+                            ? new Date(residentDetail.contractStartDate).toLocaleDateString('vi-VN')
+                            : 'Không rõ'}
+                        </strong>
+                      </div>
+                      {residentDetail.contractEndDate && (
+                        <div className="detail-item" style={{ gridColumn: '1 / -1' }}>
+                          <span>{residentDetail.contractType === 'Owner' ? 'Cam kết chống đầu cơ (giữ đến)' : 'Hạn hợp đồng'}</span>
+                          <strong style={{ color: '#b45309' }}>
+                            {new Date(residentDetail.contractEndDate).toLocaleDateString('vi-VN')}
+                            {residentDetail.contractType === 'Owner' ? ' · Không chuyển nhượng / bán chênh giá' : ''}
+                          </strong>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
+
+                  {/* Hợp đồng & Hình ảnh hợp đồng */}
+                  <div className="detail-section">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <h4 style={{ margin: 0 }}><Icon name="contract" /> Hợp đồng &amp; Phụ lục</h4>
+                      <label
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: '#2563eb',
+                          cursor: uploadingContract ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <Icon name="upload" />
+                        {uploadingContract ? 'Đang tải...' : 'Tải ảnh hợp đồng'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingContract}
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            if (!file || !residentDetail) return
+                            setContractUploadError(null)
+                            setUploadingContract(true)
+                            try {
+                              const url = await uploadImageFile(file, 'docs')
+                              await updateApartmentContractFile(residentDetail.apartmentId, url)
+                              setResidentDetail({ ...residentDetail, contractFileUrl: url })
+                            } catch (err) {
+                              setContractUploadError(err instanceof Error ? err.message : 'Lỗi tải ảnh hợp đồng')
+                            } finally {
+                              setUploadingContract(false)
+                              e.target.value = ''
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {contractUploadError && (
+                      <small style={{ display: 'block', color: '#dc2626', marginBottom: '6px' }}>{contractUploadError}</small>
+                    )}
+
+                    {residentDetail.contractFileUrl && (residentDetail.contractFileUrl.startsWith('http') || residentDetail.contractFileUrl.startsWith('/')) ? (
+                      <div className="mini-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <strong>{residentDetail.contractType === 'Owner' ? 'Hợp đồng mua bán / Chống đầu cơ' : 'Hợp đồng thuê căn hộ'}</strong>
+                            <small style={{ display: 'block', color: '#64748b' }}>
+                              Ký ngày {residentDetail.contractStartDate ? new Date(residentDetail.contractStartDate).toLocaleDateString('vi-VN') : '—'}
+                            </small>
+                          </div>
+                          <span className="badge green">Đã lưu bản scan</span>
+                        </div>
+                        <a href={residentDetail.contractFileUrl} target="_blank" rel="noreferrer" title="Nhấn để xem ảnh hợp đồng kích thước đầy đủ">
+                          <img
+                            src={residentDetail.contractFileUrl}
+                            alt="Ảnh hợp đồng căn hộ"
+                            style={{ width: '100%', height: '130px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                          />
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="mini-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                        <strong>
+                          {residentDetail.contractFileUrl?.startsWith('ANTI_SPECULATION:')
+                            ? 'Phụ lục cam kết chống đầu cơ đã xác nhận'
+                            : 'Chưa có hình ảnh hợp đồng đính kèm'}
+                        </strong>
+                        <small style={{ color: '#64748b' }}>
+                          {residentDetail.contractFileUrl?.startsWith('ANTI_SPECULATION:')
+                            ? residentDetail.contractFileUrl.split('|')[1] || 'Cam kết không chuyển nhượng / bán chênh giá'
+                            : 'Bấm "Tải ảnh hợp đồng" ở góc phải để bổ sung bản chụp/scan hợp đồng.'}
+                        </small>
+                      </div>
+                    )}
+                  </div>
+                </>
               ) : (
                 <div className="detail-section">
                   <h4><Icon name="person_off" /> Cư dân</h4>
@@ -892,6 +1120,88 @@ export function ResidentsPage({
                       onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
                     />
                   </div>
+
+                  {formData.contractType === 'Owner' && (
+                    <div
+                      className="form-group"
+                      style={{
+                        gridColumn: '1 / -1',
+                        background: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        borderRadius: '10px',
+                        padding: '12px'
+                      }}
+                    >
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', marginBottom: '8px' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!formData.antiSpeculationCommitted}
+                          onChange={(e) => setFormData({ ...formData, antiSpeculationCommitted: e.target.checked })}
+                          style={{ width: 'auto', marginTop: '3px' }}
+                        />
+                        <span style={{ fontSize: '12px', color: '#92400e', fontWeight: 600 }}>
+                          Hợp đồng cam kết chống đầu cơ (Bắt buộc khi sở hữu từ căn hộ thứ 2 trở lên): Không chuyển nhượng/bán chênh giá &amp; không thâu tóm nâng giá thuê trong thời gian khóa.
+                        </span>
+                      </label>
+
+                      {formData.antiSpeculationCommitted && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '8px', marginTop: '6px' }}>
+                          <div>
+                            <label style={{ fontSize: '11px', color: '#78350f' }}>Thời hạn khóa (tháng)</label>
+                            <select
+                              value={formData.holdingMonths ?? 24}
+                              onChange={(e) => setFormData({ ...formData, holdingMonths: Number(e.target.value) })}
+                            >
+                              <option value={24}>24 tháng (2 năm)</option>
+                              <option value={36}>36 tháng (3 năm)</option>
+                              <option value={60}>60 tháng (5 năm)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: '#78350f' }}>Điều khoản / Mã phụ lục hợp đồng</label>
+                            <input
+                              type="text"
+                              placeholder="VD: PL-CDC-01 - Không bán chênh giá vượt khung BQL"
+                              value={formData.contractNote ?? ''}
+                              onChange={(e) => setFormData({ ...formData, contractNote: e.target.value })}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label>Ảnh chụp / Scan Hợp đồng (tùy chọn)</label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0]
+                          if (!file) return
+                          setCreateError(null)
+                          setUploadingContract(true)
+                          try {
+                            const url = await uploadImageFile(file, 'docs')
+                            setFormData((prev) => ({ ...prev, contractFileUrl: url }))
+                          } catch (err) {
+                            setCreateError(err instanceof Error ? err.message : 'Lỗi tải ảnh hợp đồng')
+                          } finally {
+                            setUploadingContract(false)
+                          }
+                        }}
+                      />
+                      {uploadingContract && <small style={{ color: '#2563eb' }}>Đang tải ảnh lên...</small>}
+                      {formData.contractFileUrl && (
+                        <img
+                          src={formData.contractFileUrl}
+                          alt="Xem trước hợp đồng"
+                          style={{ height: '48px', width: '72px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                        />
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -999,6 +1309,353 @@ export function ResidentsPage({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Quản lý Tòa nhà (Thêm / Sửa / Xóa) */}
+      {isBuildingModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsBuildingModalOpen(false)}>
+          <div className="modal-content" style={{ maxWidth: '760px', width: '95%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3>Quản lý Danh sách Tòa nhà</h3>
+                <p>Thêm tòa nhà mới (tự sinh danh sách tầng), chỉnh sửa thông số hoặc xóa tòa nhà trống.</p>
+              </div>
+              <button className="close-btn" onClick={() => setIsBuildingModalOpen(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+              {buildingMsg && (
+                <div className={`alert-box ${buildingMsg.type === 'error' ? 'alert-error' : 'alert-success'}`} style={{ marginBottom: '12px' }}>
+                  {buildingMsg.text}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  setBuildingMsg(null)
+                  try {
+                    if (editingBuildingId) {
+                      const res = await updateBuilding(editingBuildingId, buildingForm)
+                      setBuildingMsg({ type: 'success', text: res.message })
+                    } else {
+                      const res = await createBuilding(buildingForm)
+                      setBuildingMsg({ type: 'success', text: res.message })
+                    }
+                    setEditingBuildingId(null)
+                    setBuildingForm({ buildingCode: '', name: '', totalFloors: 10, totalBasements: 2, address: '' })
+                    await loadData()
+                  } catch (err) {
+                    setBuildingMsg({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi lưu tòa nhà' })
+                  }
+                }}
+                style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '16px' }}
+              >
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label>Mã tòa nhà <span>*</span></label>
+                    <input
+                      required
+                      placeholder="VD: GOLD-09"
+                      value={buildingForm.buildingCode}
+                      onChange={e => setBuildingForm({ ...buildingForm, buildingCode: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Tên tòa nhà <span>*</span></label>
+                    <input
+                      required
+                      placeholder="VD: Tòa Gold Tower"
+                      value={buildingForm.name}
+                      onChange={e => setBuildingForm({ ...buildingForm, name: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Số tầng <span>*</span></label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={buildingForm.totalFloors}
+                      onChange={e => setBuildingForm({ ...buildingForm, totalFloors: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Số tầng hầm</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={buildingForm.totalBasements}
+                      onChange={e => setBuildingForm({ ...buildingForm, totalBasements: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label>Địa chỉ</label>
+                    <input
+                      placeholder="Khu đô thị SmartBuilding..."
+                      value={buildingForm.address}
+                      onChange={e => setBuildingForm({ ...buildingForm, address: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' }}>
+                  {editingBuildingId && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => {
+                        setEditingBuildingId(null)
+                        setBuildingForm({ buildingCode: '', name: '', totalFloors: 10, totalBasements: 2, address: '' })
+                      }}
+                    >
+                      Hủy sửa
+                    </button>
+                  )}
+                  <button type="submit" className="action-add-btn">
+                    <Icon name={editingBuildingId ? 'save' : 'add'} />
+                    {editingBuildingId ? 'Lưu cập nhật tòa' : 'Thêm tòa nhà mới'}
+                  </button>
+                </div>
+              </form>
+
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
+                    <th style={{ padding: '8px' }}>Mã</th>
+                    <th style={{ padding: '8px' }}>Tên tòa nhà</th>
+                    <th style={{ padding: '8px' }}>Tầng / Hầm</th>
+                    <th style={{ padding: '8px' }}>Số căn</th>
+                    <th style={{ padding: '8px', textAlign: 'right' }}>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {buildingsList.map(b => (
+                    <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '8px', fontWeight: 600 }}>{b.buildingCode}</td>
+                      <td style={{ padding: '8px' }}>{b.name}</td>
+                      <td style={{ padding: '8px' }}>{b.totalFloors} tầng · {b.totalBasements} hầm</td>
+                      <td style={{ padding: '8px' }}>{b.totalApartments} căn</td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          style={{ fontSize: '11px', padding: '4px 8px', marginRight: '6px' }}
+                          onClick={() => {
+                            setEditingBuildingId(b.id)
+                            setBuildingForm({
+                              buildingCode: b.buildingCode,
+                              name: b.name,
+                              totalFloors: b.totalFloors,
+                              totalBasements: b.totalBasements,
+                              address: b.address
+                            })
+                          }}
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          style={{ fontSize: '11px', padding: '4px 8px', color: '#dc2626', borderColor: '#fecaca' }}
+                          onClick={async () => {
+                            if (!confirm(`Xóa tòa nhà ${b.name}?`)) return
+                            try {
+                              const res = await deleteBuilding(b.id)
+                              setBuildingMsg({ type: 'success', text: res.message })
+                              await loadData()
+                            } catch (err) {
+                              setBuildingMsg({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi xóa tòa nhà' })
+                            }
+                          }}
+                        >
+                          Xóa
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thêm / Sửa Căn hộ */}
+      {isAptModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsAptModalOpen(false)}>
+          <div className="modal-content" style={{ maxWidth: '520px', width: '95%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3>{editingAptId ? 'Chỉnh sửa thông tin căn hộ' : 'Thêm căn hộ mới vào quỹ căn'}</h3>
+                <p>{editingAptId ? 'Cập nhật mã căn, diện tích, bố trí phòng hoặc trạng thái.' : 'Chọn tòa nhà, tầng và thông số căn hộ mới.'}</p>
+              </div>
+              <button className="close-btn" onClick={() => setIsAptModalOpen(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                setAptMsg(null)
+                try {
+                  if (editingAptId) {
+                    const res = await updateApartment(editingAptId, {
+                      apartmentNumber: aptForm.apartmentNumber,
+                      area: aptForm.area,
+                      roomsCount: aptForm.roomsCount,
+                      bathroomsCount: aptForm.bathroomsCount,
+                      status: aptForm.status
+                    })
+                    setAptMsg({ type: 'success', text: res.message })
+                    if (selectedApartmentId === editingAptId) {
+                      const d = await getResidentDetail(editingAptId).catch(() => null)
+                      if (d) setResidentDetail(d)
+                    }
+                  } else {
+                    const res = await createApartment(aptForm)
+                    setAptMsg({ type: 'success', text: res.message })
+                  }
+                  await loadData()
+                  setTimeout(() => setIsAptModalOpen(false), 700)
+                } catch (err) {
+                  setAptMsg({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi lưu căn hộ' })
+                }
+              }}
+            >
+              <div className="modal-body">
+                {aptMsg && (
+                  <div className={`alert-box ${aptMsg.type === 'error' ? 'alert-error' : 'alert-success'}`} style={{ marginBottom: '12px' }}>
+                    {aptMsg.text}
+                  </div>
+                )}
+                <div className="form-grid">
+                  {!editingAptId && (
+                    <>
+                      <div className="form-group">
+                        <label>Tòa nhà <span>*</span></label>
+                        <select
+                          required
+                          value={aptBuildingId}
+                          onChange={async (e) => {
+                            const bId = e.target.value
+                            setAptBuildingId(bId)
+                            const floors = await getBuildingFloors(bId).catch(() => [])
+                            setAptFloors(floors)
+                            setAptForm(prev => ({ ...prev, floorId: floors[0]?.id || '' }))
+                          }}
+                        >
+                          {buildingsList.map(b => (
+                            <option key={b.id} value={b.id}>{b.name} ({b.buildingCode})</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="form-group">
+                        <label>Tầng <span>*</span></label>
+                        <select
+                          required
+                          value={aptForm.floorId}
+                          onChange={e => setAptForm({ ...aptForm, floorId: e.target.value })}
+                        >
+                          {aptFloors.map(f => {
+                            const rem = f.remainingArea ?? (480 - (f.usedArea ?? 0))
+                            const isFull = f.totalApartments >= 4 || rem < 35
+                            return (
+                              <option key={f.id} value={f.id} disabled={isFull}>
+                                Tầng {f.floorNumber} · {f.totalApartments}/4 căn · Còn {rem.toFixed(0)}/480 m²{isFull ? ' (FULL)' : ''}
+                              </option>
+                            )
+                          })}
+                        </select>
+                      </div>
+                    </>
+                  )}
+                  <div className="form-group">
+                    <label>Mã căn hộ <span>*</span></label>
+                    <input
+                      required
+                      placeholder="VD: RB-0501"
+                      value={aptForm.apartmentNumber}
+                      onChange={e => setAptForm({ ...aptForm, apartmentNumber: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>
+                      Diện tích (m²) · Tối thiểu {Math.max(35, 18 + aptForm.roomsCount * 10 + aptForm.bathroomsCount * 4)} m² <span>*</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={Math.max(35, 18 + aptForm.roomsCount * 10 + aptForm.bathroomsCount * 4)}
+                      max={150}
+                      required
+                      value={aptForm.area}
+                      onChange={e => setAptForm({ ...aptForm, area: Number(e.target.value) })}
+                    />
+                    <small style={{ color: '#64748b', fontSize: '11px' }}>
+                      Chuẩn: 1 PK + 1 Bếp (18m²) + {aptForm.roomsCount} PN ({aptForm.roomsCount * 10}m²) + {aptForm.bathroomsCount} WC ({aptForm.bathroomsCount * 4}m²)
+                    </small>
+                  </div>
+                  <div className="form-group">
+                    <label>Số phòng ngủ (≥ 1 · 10m²/phòng) <span>*</span></label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      required
+                      value={aptForm.roomsCount}
+                      onChange={e => {
+                        const rooms = Math.max(1, Number(e.target.value))
+                        const minArea = Math.max(35, 18 + rooms * 10 + aptForm.bathroomsCount * 4)
+                        setAptForm({
+                          ...aptForm,
+                          roomsCount: rooms,
+                          area: aptForm.area < minArea ? minArea : aptForm.area
+                        })
+                      }}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Số WC (≥ 1 · 4m²/WC) <span>*</span></label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={4}
+                      required
+                      value={aptForm.bathroomsCount}
+                      onChange={e => {
+                        const baths = Math.max(1, Number(e.target.value))
+                        const minArea = Math.max(35, 18 + aptForm.roomsCount * 10 + baths * 4)
+                        setAptForm({
+                          ...aptForm,
+                          bathroomsCount: baths,
+                          area: aptForm.area < minArea ? minArea : aptForm.area
+                        })
+                      }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label>Trạng thái căn hộ</label>
+                    <select
+                      value={aptForm.status}
+                      onChange={e => setAptForm({ ...aptForm, status: e.target.value })}
+                    >
+                      <option value="Available">Còn trống (Available - Hiện ở trang Public)</option>
+                      <option value="Occupied">Đang có người ở (Occupied)</option>
+                      <option value="UnderMaintenance">Đang bảo trì (UnderMaintenance)</option>
+                      <option value="Reserved">Đã giữ chỗ (Reserved)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="secondary-button" onClick={() => setIsAptModalOpen(false)}>Hủy</button>
+                <button type="submit" className="action-add-btn">
+                  {editingAptId ? 'Lưu thay đổi' : 'Tạo căn hộ mới'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

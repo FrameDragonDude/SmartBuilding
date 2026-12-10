@@ -9,10 +9,30 @@ import 'widgets/legal_documents_section.dart';
 import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
 
-class CuDanScreen extends StatelessWidget {
+class CuDanScreen extends StatefulWidget {
   final String? residentId;
+  final int selectedApartmentIndex;
 
-  const CuDanScreen({super.key, this.residentId});
+  const CuDanScreen({
+    super.key,
+    this.residentId,
+    this.selectedApartmentIndex = 0,
+  });
+
+  @override
+  State<CuDanScreen> createState() => _CuDanScreenState();
+}
+
+class _CuDanScreenState extends State<CuDanScreen> {
+  int _selectedContractIndex = 0;
+
+  @override
+  void didUpdateWidget(covariant CuDanScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedApartmentIndex != widget.selectedApartmentIndex) {
+      _selectedContractIndex = widget.selectedApartmentIndex;
+    }
+  }
 
   void _showRegisterVehicleDialog(BuildContext context, String currentResidentId) {
     final formKey = GlobalKey<FormState>();
@@ -155,7 +175,7 @@ class CuDanScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentResId = residentId ?? 'Res1';
+    final currentResId = widget.residentId ?? 'Res1';
     return BlocProvider(
       create: (context) => CuDanCubit()..fetchResidentProfile(residentId: currentResId),
       child: Scaffold(
@@ -191,7 +211,9 @@ class CuDanScreen extends StatelessWidget {
               );
             } else if (state is CuDanLoaded) {
               final info = state.profile.residentInfo;
-              final contract = state.profile.contractInfo;
+              final contracts = state.profile.contracts;
+              final safeIndex = _selectedContractIndex < contracts.length ? _selectedContractIndex : 0;
+              final contract = contracts.isNotEmpty ? contracts[safeIndex] : state.profile.contractInfo;
               final vehicles = state.profile.vehicles;
 
               return RefreshIndicator(
@@ -203,6 +225,46 @@ class CuDanScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
+                      if (contracts.length > 1) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Căn hộ đang sở hữu (${contracts.length} căn)',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: List.generate(contracts.length, (idx) {
+                                  final c = contracts[idx];
+                                  final selected = idx == safeIndex;
+                                  return ChoiceChip(
+                                    label: Text('${c.apartmentNumber} (${c.buildingName})'),
+                                    selected: selected,
+                                    onSelected: (_) => setState(() => _selectedContractIndex = idx),
+                                  );
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
                       // Section 1: Resident Personal Profile Card
                       ResidentProfileCard(
                         name: info.fullName,
@@ -234,9 +296,16 @@ class CuDanScreen extends StatelessWidget {
                             ? 'Đang hiệu lực (IsCurrent)'
                             : 'Hết hiệu lực',
                         startDate: contract?.startDate ?? '01/01/2024',
-                        durationText: 'Hợp đồng dài hạn',
-                        endDate: 'Đang duy trì',
-                        fileName: 'Hợp đồng cư trú (${contract?.apartmentNumber ?? "Apartment"}.pdf)',
+                        durationText: contract?.endDate != null && contract?.contractType == 'Owner'
+                            ? 'Cam kết chống đầu cơ'
+                            : 'Hợp đồng dài hạn',
+                        endDate: contract?.endDate ?? 'Đang duy trì',
+                        fileName: contract?.contractFileUrl != null &&
+                                contract!.contractFileUrl!.startsWith('ANTI_SPECULATION:')
+                            ? (contract.contractFileUrl!.split('|').length > 1
+                                ? contract.contractFileUrl!.split('|')[1]
+                                : 'Phụ lục cam kết chống đầu cơ')
+                            : 'Hợp đồng cư trú (${contract?.apartmentNumber ?? "Apartment"}.pdf)',
                       ),
                       const SizedBox(height: 16),
 

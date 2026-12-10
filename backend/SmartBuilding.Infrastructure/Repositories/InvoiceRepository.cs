@@ -543,7 +543,8 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
         string? residentId,
         string? status,
         int? year,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? apartmentId = null)
     {
         residentId = string.IsNullOrWhiteSpace(residentId) ? "Res1" : residentId;
 
@@ -569,6 +570,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
             JOIN Apartments a ON a.Id = mi.ApartmentId
             JOIN ApartmentHistories ah ON ah.ApartmentId = a.Id AND ah.IsCurrent = 1
             WHERE ah.ResidentId = @ResidentId
+              AND (@ApartmentId IS NULL OR mi.ApartmentId = @ApartmentId)
               AND (@Status IS NULL OR @Status = '' OR @Status = 'All' OR LOWER(mi.Status) = LOWER(@Status))
               AND (@Year IS NULL OR mi.BillingYear = @Year)
             ORDER BY mi.BillingYear DESC, mi.BillingMonth DESC;
@@ -577,6 +579,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
         await using (var cmd = new MySqlCommand(sql, connection))
         {
             cmd.Parameters.AddWithValue("@ResidentId", residentId);
+            cmd.Parameters.AddWithValue("@ApartmentId", string.IsNullOrWhiteSpace(apartmentId) ? DBNull.Value : apartmentId.Trim());
             cmd.Parameters.AddWithValue("@Status", status ?? "");
             cmd.Parameters.AddWithValue("@Year", (object?)year ?? DBNull.Value);
 

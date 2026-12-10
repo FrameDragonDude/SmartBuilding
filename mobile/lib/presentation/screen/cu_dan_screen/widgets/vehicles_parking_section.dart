@@ -53,9 +53,17 @@ class VehiclesParkingSection extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            const Text(
-              'Hầm B1',
-              style: TextStyle(
+            Text(
+              () {
+                final levels = (vehicles ?? [])
+                    .map((v) => v.basementLevel)
+                    .whereType<String>()
+                    .where((b) => b.trim().isNotEmpty)
+                    .toSet()
+                    .toList();
+                return levels.isNotEmpty ? levels.join(', ') : 'Bãi đỗ hầm';
+              }(),
+              style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
               ),

@@ -1,6 +1,7 @@
 class ResidentProfileDataModel {
   final ResidentProfileInfoModel residentInfo;
   final ApartmentContractInfoModel? contractInfo;
+  final List<ApartmentContractInfoModel> contracts;
   final List<ResidentDocumentModel> documents;
   final List<ResidentVehicleModel> vehicles;
   final AccountInfoModel? accountInfo;
@@ -8,17 +9,26 @@ class ResidentProfileDataModel {
   ResidentProfileDataModel({
     required this.residentInfo,
     this.contractInfo,
+    this.contracts = const [],
     this.documents = const [],
     this.vehicles = const [],
     this.accountInfo,
   });
 
   factory ResidentProfileDataModel.fromJson(Map<String, dynamic> json) {
+    final singleContract = json['contractInfo'] != null
+        ? ApartmentContractInfoModel.fromJson(json['contractInfo'])
+        : null;
+    final parsedContracts = json['contracts'] != null
+        ? (json['contracts'] as List)
+            .map((c) => ApartmentContractInfoModel.fromJson(c))
+            .toList()
+        : (singleContract != null ? [singleContract] : <ApartmentContractInfoModel>[]);
+
     return ResidentProfileDataModel(
       residentInfo: ResidentProfileInfoModel.fromJson(json['residentInfo'] ?? {}),
-      contractInfo: json['contractInfo'] != null
-          ? ApartmentContractInfoModel.fromJson(json['contractInfo'])
-          : null,
+      contractInfo: singleContract ?? (parsedContracts.isNotEmpty ? parsedContracts.first : null),
+      contracts: parsedContracts,
       documents: json['documents'] != null
           ? (json['documents'] as List)
               .map((d) => ResidentDocumentModel.fromJson(d))

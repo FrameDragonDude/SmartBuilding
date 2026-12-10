@@ -650,7 +650,9 @@ export function ParkingPage({ query, triggerCreateModal, onResetTriggerCreate, b
                       onChange={(e) => setFormData({ ...formData, slotId: e.target.value })}
                     >
                       <option value="">-- Tự động xếp vào ô trống phù hợp --</option>
-                      {availableSlots.map((slot) => (
+                      {availableSlots
+                        .filter((slot) => slot.slotType === formData.vehicleType)
+                        .map((slot) => (
                         <option key={slot.slotId} value={slot.slotId}>
                           {slot.slotCode} (Tầng hầm {slot.basementLevel} - {slot.slotType === 'Car' ? 'Ô tô' : 'Xe máy'})
                         </option>

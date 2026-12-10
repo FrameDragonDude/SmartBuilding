@@ -9,11 +9,34 @@ import 'widgets/vehicle_parking_section.dart';
 import 'widgets/amenity_booking_card.dart';
 import 'widgets/announcement_card.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final String? residentId;
   final Function(int)? onNavigateTab;
+  final int selectedApartmentIndex;
+  final ValueChanged<int>? onSelectApartment;
 
-  const HomeScreen({super.key, this.residentId, this.onNavigateTab});
+  const HomeScreen({
+    super.key,
+    this.residentId,
+    this.onNavigateTab,
+    this.selectedApartmentIndex = 0,
+    this.onSelectApartment,
+  });
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _selectedAptIndex = 0;
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedApartmentIndex != widget.selectedApartmentIndex) {
+      _selectedAptIndex = widget.selectedApartmentIndex;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +63,7 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
-                      context.read<HomeCubit>().fetchHomeData(residentId: residentId ?? 'Res1');
+                      context.read<HomeCubit>().fetchHomeData(residentId: widget.residentId ?? 'Res1');
                     },
                     child: const Text('Thử lại'),
                   ),
@@ -50,28 +73,71 @@ class HomeScreen extends StatelessWidget {
           );
         } else if (state is HomeLoaded) {
           final data = state.homeData;
+          final apartments = data.apartments;
+          final safeIdx = _selectedAptIndex < apartments.length ? _selectedAptIndex : 0;
+          final activeResident = apartments.isNotEmpty ? apartments[safeIdx] : data.resident;
+
           return RefreshIndicator(
             onRefresh: () async {
-              await context.read<HomeCubit>().fetchHomeData(residentId: residentId ?? 'Res1');
+              await context.read<HomeCubit>().fetchHomeData(residentId: widget.residentId ?? 'Res1');
             },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               child: Column(
                 children: [
-                  if (data.resident != null)
+                  if (apartments.length > 1)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.apartment_rounded, size: 18, color: Color(0xFF2563EB)),
+                            const SizedBox(width: 8),
+                            ...List.generate(apartments.length, (idx) {
+                              final apt = apartments[idx];
+                              final selected = idx == safeIdx;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text('${apt.apartmentNumber} · ${apt.buildingName}'),
+                                  selected: selected,
+                                  onSelected: (_) {
+                                    setState(() => _selectedAptIndex = idx);
+                                    widget.onSelectApartment?.call(idx);
+                                    context.read<HomeCubit>().fetchHomeData(
+                                          residentId: widget.residentId ?? 'Res1',
+                                          apartmentId: apt.apartmentId,
+                                        );
+                                  },
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (activeResident != null)
                     ResidentWelcomeCard(
-                      residentName: data.resident!.fullName,
-                      apartmentNumber: data.resident!.apartmentNumber,
-                      floorNumber: data.resident!.floorNumber,
-                      buildingName: data.resident!.buildingName,
-                      area: data.resident!.area,
-                      contractType: data.resident!.contractType,
-                      startDate: data.resident!.startDate,
-                      endDate: data.resident!.endDate,
+                      residentName: activeResident.fullName,
+                      apartmentNumber: activeResident.apartmentNumber,
+                      floorNumber: activeResident.floorNumber,
+                      buildingName: activeResident.buildingName,
+                      area: activeResident.area,
+                      contractType: activeResident.contractType,
+                      startDate: activeResident.startDate,
+                      endDate: activeResident.endDate,
                     )
                   else
                     const ResidentWelcomeCard(),
-                  QuickActionsGrid(onNavigateTab: onNavigateTab),
+                  QuickActionsGrid(onNavigateTab: widget.onNavigateTab),
                   if (data.invoice != null)
                     InvoiceSummaryCard(
                       monthYear: "${data.invoice!.billingMonth.toString().padLeft(2, '0')}/${data.invoice!.billingYear}",
@@ -83,7 +149,28 @@ class HomeScreen extends StatelessWidget {
                       paymentDate: data.invoice!.paymentDate,
                     )
                   else
-                    const InvoiceSummaryCard(),
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.receipt_long_outlined, color: Color(0xFF64748B)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Căn ${activeResident?.apartmentNumber ?? ''} chưa có hóa đơn phát sinh.',
+                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   VehicleParkingSection(vehicles: data.vehicles),
                   AmenityBookingCard(booking: data.upcomingBooking),
                   AnnouncementCard(announcement: data.announcement),

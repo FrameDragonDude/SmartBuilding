@@ -55,7 +55,7 @@ public class AmenityRepository : IAmenityRepository
         return list;
     }
 
-    public async Task<IReadOnlyList<AmenityBookingDto>> GetMyBookingsAsync(string residentId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<AmenityBookingDto>> GetMyBookingsAsync(string residentId, string? apartmentId = null, CancellationToken cancellationToken = default)
     {
         residentId = string.IsNullOrWhiteSpace(residentId) ? "Res1" : residentId;
 
@@ -79,11 +79,13 @@ public class AmenityRepository : IAmenityRepository
             FROM AmenityBookings ab
             JOIN Amenities am ON am.Id = ab.AmenityId
             WHERE ab.ResidentId = @ResidentId
+              AND (@ApartmentId IS NULL OR ab.ApartmentId = @ApartmentId)
             ORDER BY ab.StartTime DESC;
             """;
 
         await using var cmd = new MySqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("@ResidentId", residentId);
+        cmd.Parameters.AddWithValue("@ApartmentId", string.IsNullOrWhiteSpace(apartmentId) ? DBNull.Value : apartmentId.Trim());
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -246,11 +248,19 @@ public class AmenityRepository : IAmenityRepository
         await using var connection = _connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
 
-        const string aptSql = "SELECT ApartmentId FROM ApartmentHistories WHERE ResidentId = @ResId AND IsCurrent = 1 LIMIT 1;";
-        await using var aptCmd = new MySqlCommand(aptSql, connection);
-        aptCmd.Parameters.AddWithValue("@ResId", request.ResidentId);
-        var res = await aptCmd.ExecuteScalarAsync(cancellationToken);
-        var apartmentId = res?.ToString() ?? "B1-F01-01";
+        string apartmentId;
+        if (!string.IsNullOrWhiteSpace(request.ApartmentId))
+        {
+            apartmentId = request.ApartmentId.Trim();
+        }
+        else
+        {
+            const string aptSql = "SELECT ApartmentId FROM ApartmentHistories WHERE ResidentId = @ResId AND IsCurrent = 1 LIMIT 1;";
+            await using var aptCmd = new MySqlCommand(aptSql, connection);
+            aptCmd.Parameters.AddWithValue("@ResId", request.ResidentId);
+            var res = await aptCmd.ExecuteScalarAsync(cancellationToken);
+            apartmentId = res?.ToString() ?? "B1-F01-01";
+        }
 
         var bookingId = $"AB_{Guid.NewGuid().ToString("N")[..8]}";
 
