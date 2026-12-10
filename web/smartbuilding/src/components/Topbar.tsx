@@ -8,6 +8,7 @@ type Props = {
   buildings?: BuildingItem[]
   selectedBuildingId?: string
   onSelectBuilding?: (buildingId: string) => void
+  isBuildingLocked?: boolean
   currentUser?: { accountId: string; username: string; fullName: string; role: string } | null
   onLogout?: () => void
 }
@@ -19,6 +20,7 @@ export function Topbar({
   buildings = [],
   selectedBuildingId = 'B1',
   onSelectBuilding,
+  isBuildingLocked = false,
   currentUser,
   onLogout
 }: Props) {
@@ -41,6 +43,12 @@ export function Topbar({
 
       {/* Building Quick Switcher */}
       {buildings.length > 0 && onSelectBuilding && (
+        isBuildingLocked ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', fontSize: '12px', fontWeight: 700, color: '#1d4ed8' }} title="Nhân viên chỉ quản lý tòa nhà được phân công">
+            <Icon name="lock" style={{ fontSize: '15px' }} />
+            <span>{currentBuilding ? `${currentBuilding.name} (${currentBuilding.buildingCode})` : selectedBuildingId}</span>
+          </div>
+        ) : (
         <div className="topbar-building-selector" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Icon name="domain" style={{ color: '#2563eb', fontSize: '18px' }} />
           <select
@@ -69,6 +77,7 @@ export function Topbar({
               ))}
           </select>
         </div>
+        )
       )}
 
       <div className="top-actions">

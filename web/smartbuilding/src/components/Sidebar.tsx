@@ -11,6 +11,7 @@ type Props = {
   buildings: BuildingItem[]
   selectedBuildingId: string
   onSelectBuilding: (buildingId: string) => void
+  isBuildingLocked?: boolean
   allowedModules?: string[]
   customModules?: CustomPermItem[]
 }
@@ -23,6 +24,7 @@ export function Sidebar({
   buildings,
   selectedBuildingId,
   onSelectBuilding,
+  isBuildingLocked = false,
   allowedModules,
   customModules = []
 }: Props) {
@@ -63,19 +65,19 @@ export function Sidebar({
           <button
             type="button"
             className="building"
-            onClick={() => setDropdownOpen(!dropdownOpen)}
-            style={{ width: '100%', margin: 0, cursor: 'pointer' }}
-            title="Nhấn để chọn tòa nhà vận hành"
+            onClick={() => { if (!isBuildingLocked) setDropdownOpen(!dropdownOpen) }}
+            style={{ width: '100%', margin: 0, cursor: isBuildingLocked ? 'default' : 'pointer' }}
+            title={isBuildingLocked ? 'Tòa nhà được phân công phụ trách' : 'Nhấn để chọn tòa nhà vận hành'}
           >
             <Icon name="domain" />
             <span>
-              <small>Cụm vận hành ({buildings.length > 0 ? `${buildings.length} tòa` : 'Đang tải'})</small>
+              <small>{isBuildingLocked ? 'Tòa nhà phụ trách' : `Cụm vận hành (${buildings.length > 0 ? `${buildings.length} tòa` : 'Đang tải'})`}</small>
               <strong>{isAllBuildings ? 'Tất cả tòa nhà' : (currentBuilding?.name || 'Tất cả tòa nhà')}</strong>
             </span>
-            <Icon name={dropdownOpen ? 'expand_less' : 'unfold_more'} />
+            <Icon name={isBuildingLocked ? 'lock' : (dropdownOpen ? 'expand_less' : 'unfold_more')} />
           </button>
 
-          {dropdownOpen && (
+          {dropdownOpen && !isBuildingLocked && (
             <div
               className="building-dropdown-menu"
               style={{

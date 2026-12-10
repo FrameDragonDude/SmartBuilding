@@ -8,6 +8,8 @@ import {
   updateResidentAccount,
   toggleAccountStatus,
   createStaffAccount,
+  updateStaffBuilding,
+  getBuildings,
   getAuditTrails,
   getRbacMatrix,
   getRbacRoles,
@@ -20,6 +22,7 @@ import {
   type StaffAccountItem,
   type ResidentAccountItem,
   type AvailableResidentForAccountItem,
+  type BuildingItem,
   type AuditTrailItem,
   type RbacRoleItem
 } from '../../data/api'
@@ -84,6 +87,7 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
   const [accountSubTab, setAccountSubTab] = useState<'staff' | 'residents'>('staff')
   const [staffList, setStaffList] = useState<StaffAccountItem[]>([])
   const [residentList, setResidentList] = useState<ResidentAccountItem[]>([])
+  const [buildingsList, setBuildingsList] = useState<BuildingItem[]>([])
   const [rolesList, setRolesList] = useState<RbacRoleItem[]>(DEFAULT_ROLES)
   const [auditList, setAuditList] = useState<AuditTrailItem[]>([])
   const [permMatrix, setPermMatrix] = useState(initialModules)
@@ -147,9 +151,10 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
   const loadData = async () => {
     setLoading(true)
     try {
-      const [staffData, residentData, auditData, matrixData, rolesData, customPermsData] = await Promise.all([
+      const [staffData, residentData, buildingsData, auditData, matrixData, rolesData, customPermsData] = await Promise.all([
         getStaffAccounts(),
         getResidentAccounts().catch(() => []),
+        getBuildings().catch(() => []),
         getAuditTrails(),
         getRbacMatrix().catch(() => null),
         getRbacRoles().catch(() => null),
@@ -157,6 +162,7 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
       ])
       setStaffList(staffData)
       setResidentList(residentData)
+      setBuildingsList(buildingsData)
       setAuditList(auditData)
       if (rolesData && rolesData.length > 0) {
         setRolesList(rolesData)
@@ -652,6 +658,7 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
                 <th style={{ padding: '10px 14px' }}>Tên đăng nhập</th>
                 <th style={{ padding: '10px 14px' }}>Email làm việc</th>
                 <th style={{ padding: '10px 14px' }}>Vai trò RBAC</th>
+                <th style={{ padding: '10px 14px' }}>Tòa phụ trách</th>
                 <th style={{ padding: '10px 14px' }}>Quyền truy cập hiện tại</th>
                 <th style={{ padding: '10px 14px' }}>Trạng thái</th>
                 <th style={{ padding: '10px 14px', textAlign: 'right' }}>Thao tác</th>
@@ -671,6 +678,32 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
                     <span className={`badge-role ${s.roleCode.toLowerCase()}`}>
                       {s.roleName}
                     </span>
+                  </td>
+                  <td style={{ padding: '10px 14px' }}>
+                    {isSuperAdmin ? (
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a' }}>Toàn bộ 8 tòa</span>
+                    ) : (
+                      <select
+                        value={s.managedBuildingId || 'All'}
+                        onChange={async (e) => {
+                          const val = e.target.value === 'All' ? null : e.target.value
+                          try {
+                            await updateStaffBuilding(s.id, val)
+                            setStaffList(prev => prev.map(x => x.id === s.id ? { ...x, managedBuildingId: val } : x))
+                            setFeedback(`Đã phân công tòa nhà phụ trách cho "${s.username}"!`)
+                            setTimeout(() => setFeedback(null), 3500)
+                          } catch {
+                            alert('Không thể cập nhật tòa nhà phụ trách')
+                          }
+                        }}
+                        style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}
+                      >
+                        <option value="All">Tất cả tòa nhà</option>
+                        {buildingsList.map(b => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
+                        ))}
+                      </select>
+                    )}
                   </td>
                   <td style={{ padding: '10px 14px', maxWidth: '310px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '4px' }}>

@@ -12,6 +12,7 @@ import { ComplaintsPage } from './features/complaints/ComplaintsPage'
 import { AmenitiesPage } from './features/amenities/AmenitiesPage'
 import { RolesPage } from './features/roles/RolesPage'
 import { LoginPage } from './features/auth/LoginPage'
+import { PublicHomePage } from './features/public/PublicHomePage'
 import { getBuildings, getRolePermissions, getCustomPermissions, type BuildingItem, type CustomPermItem } from './data/api'
 
 const defaultBuildings: BuildingItem[] = [
@@ -30,6 +31,8 @@ type UserState = {
   username: string
   fullName: string
   role: string
+  managedBuildingId?: string | null
+  managedBuildingName?: string | null
 }
 
 export default function App() {
@@ -50,6 +53,7 @@ export default function App() {
   const [createRoleTrigger, setCreateRoleTrigger] = useState(false)
   const [buildings, setBuildings] = useState<BuildingItem[]>(defaultBuildings)
   const [selectedBuildingId, setSelectedBuildingId] = useState<string>('All')
+  const [showLogin, setShowLogin] = useState(false)
   const [allowedModules, setAllowedModules] = useState<string[]>(navigation.map((n) => n.id))
   const [customModules, setCustomModules] = useState<CustomPermItem[]>([])
 
@@ -80,11 +84,20 @@ export default function App() {
     setAllowedModules(fallbackMap[role] || ['dashboard'])
   }
 
+  const isBuildingLocked = Boolean(
+    currentUser && currentUser.role !== 'SuperAdmin' && currentUser.managedBuildingId
+  )
+
   useEffect(() => {
     if (currentUser?.role) {
       refreshPermissions(currentUser.role)
     }
-  }, [currentUser?.role])
+    if (currentUser && currentUser.role !== 'SuperAdmin' && currentUser.managedBuildingId) {
+      setSelectedBuildingId(currentUser.managedBuildingId)
+    } else if (currentUser?.role === 'SuperAdmin') {
+      setSelectedBuildingId('All')
+    }
+  }, [currentUser?.accountId, currentUser?.role, currentUser?.managedBuildingId])
 
   useEffect(() => {
     getBuildings()
@@ -101,10 +114,14 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('smartbuilding_user')
     setCurrentUser(null)
+    setShowLogin(false)
   }
 
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={setCurrentUser} />
+    if (showLogin) {
+      return <LoginPage onLoginSuccess={setCurrentUser} onBackToPublic={() => setShowLogin(false)} />
+    }
+    return <PublicHomePage onOpenAdminLogin={() => setShowLogin(true)} />
   }
 
   const selectedBuilding = selectedBuildingId === 'All' ? null : (buildings.find(b => b.id === selectedBuildingId) || buildings[0])
@@ -145,6 +162,7 @@ export default function App() {
         buildings={buildings}
         selectedBuildingId={selectedBuildingId}
         onSelectBuilding={setSelectedBuildingId}
+        isBuildingLocked={isBuildingLocked}
         allowedModules={allowedModules}
         customModules={customModules}
       />
@@ -156,6 +174,7 @@ export default function App() {
           buildings={buildings}
           selectedBuildingId={selectedBuildingId}
           onSelectBuilding={setSelectedBuildingId}
+          isBuildingLocked={isBuildingLocked}
           currentUser={currentUser}
           onLogout={handleLogout}
         />

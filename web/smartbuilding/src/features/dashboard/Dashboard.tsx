@@ -5,16 +5,26 @@ import {
   getResidentMetrics,
   getComplaints,
   getInvoiceSummary,
+  getViewingRequests,
+  updateViewingRequestStatus,
   type ResidentSummaryMetrics,
   type ComplaintItem,
-  type InvoiceSummary
+  type InvoiceSummary,
+  type ViewingRequestItem
 } from '../../data/api'
 
 export function Dashboard({ query, buildingId, onNavigate }: { query: string; buildingId?: string; onNavigate?: (moduleId: string) => void }) {
   const [resMetrics, setResMetrics] = useState<ResidentSummaryMetrics | null>(null)
   const [complaints, setComplaints] = useState<ComplaintItem[]>([])
   const [invSummary, setInvSummary] = useState<InvoiceSummary | null>(null)
+  const [viewingRequests, setViewingRequests] = useState<ViewingRequestItem[]>([])
   const [showAllComplaints, setShowAllComplaints] = useState(false)
+
+  const loadViewingRequests = () => {
+    getViewingRequests(buildingId !== 'All' ? buildingId : undefined)
+      .then(data => setViewingRequests(data))
+      .catch(() => {})
+  }
 
   useEffect(() => {
     getResidentMetrics(buildingId)
@@ -28,6 +38,8 @@ export function Dashboard({ query, buildingId, onNavigate }: { query: string; bu
     getInvoiceSummary(undefined, undefined, buildingId !== 'All' ? buildingId : undefined)
       .then((data: InvoiceSummary) => setInvSummary(data))
       .catch(() => {})
+
+    loadViewingRequests()
   }, [buildingId])
 
   // Computed live metrics with fallback to defaults
@@ -200,6 +212,85 @@ export function Dashboard({ query, buildingId, onNavigate }: { query: string; bu
             </div>
           ))}
         </article>
+      </section>
+
+      {/* Khách đăng ký xem nhà mẫu từ trang công khai */}
+      <section className="panel" style={{ marginTop: '16px' }}>
+        <PanelTitle
+          eyebrow="TƯ VẤN & LỄ TÂN"
+          title={`Khách đăng ký xem nhà mẫu (${viewingRequests.filter(v => v.status === 'Pending').length} chờ liên hệ)`}
+          action={onNavigate ? 'Quản lý tại Căn hộ & Cư dân' : undefined}
+          onAction={onNavigate ? () => onNavigate('residents') : undefined}
+        />
+        {viewingRequests.length === 0 ? (
+          <p className="empty">Chưa có khách hàng nào đăng ký xem nhà.</p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '10px' }}>
+            {viewingRequests.slice(0, 6).map(vr => (
+              <div key={vr.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', background: '#f8fafc' }}>
+                <div>
+                  <strong style={{ fontSize: '13px', color: '#0f172a' }}>{vr.fullName}</strong>{' '}
+                  <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>· {vr.phoneNumber}</span>
+                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
+                    {vr.buildingName} {vr.apartmentNumber ? `(${vr.apartmentNumber})` : ''} · Hẹn: {vr.preferredDate || 'Linh hoạt'}
+                  </div>
+                  {vr.note && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{vr.note}</div>}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
+                  <span className={`badge ${vr.status === 'Completed' ? 'green' : vr.status === 'Confirmed' ? 'blue' : 'amber'}`}>
+                    {vr.status === 'Pending' ? 'Chờ liên hệ' : vr.status === 'Confirmed' ? 'Đã hẹn lịch' : vr.status === 'Completed' ? 'Đã xem nhà' : 'Đã hủy'}
+                  </span>
+                  {vr.status === 'Pending' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await updateViewingRequestStatus(vr.id, 'Confirmed')
+                        loadViewingRequests()
+                        alert(res.message)
+                      }}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: 'none', background: '#2563eb', color: '#fff', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Xác nhận lịch
+                    </button>
+                  )}
+                  {vr.status === 'Confirmed' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await updateViewingRequestStatus(vr.id, 'Completed')
+                        loadViewingRequests()
+                        alert(res.message)
+                      }}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: 'none', background: '#16a34a', color: '#fff', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Hoàn tất
+                    </button>
+                  )}
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    {vr.email && (
+                      <a
+                        href={`mailto:${vr.email}?subject=${encodeURIComponent(`[SmartBuilding] Xác nhận lịch tham quan ${vr.buildingName}`)}&body=${encodeURIComponent(`Xin chào ${vr.fullName},\n\nBan Quản Lý SmartBuilding xác nhận lịch tham quan căn hộ tại ${vr.buildingName} ${vr.apartmentNumber ? `(${vr.apartmentNumber})` : ''} vào ngày ${vr.preferredDate || 'theo lịch hẹn'}.\n\nHotline: 1900 8899.`)}`}
+                        style={{ padding: '3px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#1e293b', fontSize: '10.5px', fontWeight: 600, textDecoration: 'none' }}
+                        title={`Mở Gmail gửi tới ${vr.email}`}
+                      >
+                        Gửi Gmail
+                      </a>
+                    )}
+                    {vr.phoneNumber && (
+                      <a
+                        href={`tel:${vr.phoneNumber}`}
+                        style={{ padding: '3px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#1e293b', fontSize: '10.5px', fontWeight: 600, textDecoration: 'none' }}
+                        title={`Gọi / Nhắn ${vr.phoneNumber}`}
+                      >
+                        Gọi SĐT
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </>
   )

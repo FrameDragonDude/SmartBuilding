@@ -4,6 +4,7 @@ using SmartBuilding.Infrastructure;
 using SmartBuilding.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 var connectionString = builder.Configuration.GetConnectionString("SmartBuilding")
     ?? throw new InvalidOperationException("Missing SmartBuilding connection string.");
 
@@ -17,9 +18,6 @@ var app = builder.Build();
 app.UseCors();
 app.UseStaticFiles();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-
-// Ensure sample apartments, floors and data exist for all 8 buildings
-await DatabaseSeeder.EnsureAllBuildingsSeededAsync(connectionString);
 
 
 // 0. TÒA NHÀ (BUILDINGS)
@@ -863,14 +861,52 @@ app.MapPost("/api/amenities/bookings/{bookingId}/status", async (
     await connection.OpenAsync(token);
 
     const string sql = "UPDATE AmenityBookings SET Status = @status WHERE Id = @id;";
-    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
-    cmd.Parameters.AddWithValue("@status", req.Status);
-    cmd.Parameters.AddWithValue("@id", bookingId);
+    await using (var cmd = new MySqlConnector.MySqlCommand(sql, connection))
+    {
+        cmd.Parameters.AddWithValue("@status", req.Status);
+        cmd.Parameters.AddWithValue("@id", bookingId);
+        var rows = await cmd.ExecuteNonQueryAsync(token);
+        if (rows == 0)
+            return Results.NotFound(new { message = "Không tìm thấy lịch đặt" });
+    }
 
-    var rows = await cmd.ExecuteNonQueryAsync(token);
-    return rows > 0
-        ? Results.Ok(new { message = $"Đã cập nhật trạng thái lịch đặt sang '{req.Status}' thành công!" })
-        : Results.NotFound(new { message = "Không tìm thấy lịch đặt" });
+    string resName = "", resEmail = "", amenityName = "", timeInfo = "";
+    const string infoSql = """
+        SELECT r.FullName, COALESCE(NULLIF(r.Email, ''), a.Email) AS Email, am.Name AS AmenityName,
+               DATE_FORMAT(ab.StartTime, '%d/%m/%Y %H:%i') AS StartStr, DATE_FORMAT(ab.EndTime, '%H:%i') AS EndStr
+        FROM AmenityBookings ab
+        INNER JOIN Residents r ON r.Id = ab.ResidentId
+        LEFT JOIN Accounts a ON a.ResidentId = r.Id
+        INNER JOIN Amenities am ON am.Id = ab.AmenityId
+        WHERE ab.Id = @id LIMIT 1;
+        """;
+    await using (var infoCmd = new MySqlConnector.MySqlCommand(infoSql, connection))
+    {
+        infoCmd.Parameters.AddWithValue("@id", bookingId);
+        await using var reader = await infoCmd.ExecuteReaderAsync(token);
+        if (await reader.ReadAsync(token))
+        {
+            resName = reader.GetString("FullName");
+            resEmail = reader.IsDBNull(reader.GetOrdinal("Email")) ? "" : reader.GetString("Email");
+            amenityName = reader.GetString("AmenityName");
+            timeInfo = $"{reader.GetString("StartStr")} - {reader.GetString("EndStr")}";
+        }
+    }
+
+    var emailNote = "";
+    if ((req.Status == "Confirmed" || req.Status == "Rejected") && !string.IsNullOrWhiteSpace(resEmail))
+    {
+        var statusLabel = req.Status == "Confirmed" ? "ĐÃ ĐƯỢC XÁC NHẬN" : "ĐÃ BỊ TỪ CHỐI";
+        var (sent, note) = await SendSmtpEmailAsync(
+            config,
+            resEmail,
+            $"[SmartBuilding] Lịch đặt tiện ích {amenityName} {statusLabel}",
+            $"Xin chào {resName},\n\nBan Quản Lý SmartBuilding thông báo lịch đặt tiện ích của bạn:\n- Tiện ích: {amenityName}\n- Thời gian: {timeInfo}\n- Trạng thái: {statusLabel}\n\nHotline hỗ trợ: 1900 8899.\nTrân trọng!",
+            token);
+        emailNote = sent ? $" Đã gửi email tới {resEmail}!" : $" ({note})";
+    }
+
+    return Results.Ok(new { message = $"Đã cập nhật trạng thái lịch đặt sang '{req.Status}' thành công!{emailNote}" });
 });
 
 // BQL: TÀI KHOẢN NHÂN VIÊN & PHÂN QUYỀN
@@ -888,6 +924,8 @@ app.MapGet("/api/accounts/staff", async (
             a.Username,
             a.Email,
             a.IsActive,
+            a.ManagedBuildingId,
+            b.Name AS ManagedBuildingName,
             r.RoleCode,
             r.RoleName,
             r.Description AS RoleDescription,
@@ -895,6 +933,7 @@ app.MapGet("/api/accounts/staff", async (
         FROM Accounts a
         LEFT JOIN UserRoles ur ON ur.AccountId = a.Id
         LEFT JOIN Roles r ON r.Id = ur.RoleId
+        LEFT JOIN Buildings b ON b.Id = a.ManagedBuildingId
         WHERE a.ResidentId IS NULL
         ORDER BY a.CreatedAt;
         """;
@@ -910,6 +949,8 @@ app.MapGet("/api/accounts/staff", async (
             Username = reader.GetString("Username"),
             Email = reader.GetString("Email"),
             IsActive = reader.GetBoolean("IsActive"),
+            ManagedBuildingId = reader.IsDBNull(reader.GetOrdinal("ManagedBuildingId")) ? null : reader.GetString("ManagedBuildingId"),
+            ManagedBuildingName = reader.IsDBNull(reader.GetOrdinal("ManagedBuildingName")) ? null : reader.GetString("ManagedBuildingName"),
             RoleCode = reader.IsDBNull(reader.GetOrdinal("RoleCode")) ? "Staff" : reader.GetString("RoleCode"),
             RoleName = reader.IsDBNull(reader.GetOrdinal("RoleName")) ? "Nhân viên BQL" : reader.GetString("RoleName"),
             RoleDescription = reader.IsDBNull(reader.GetOrdinal("RoleDescription")) ? "" : reader.GetString("RoleDescription"),
@@ -1167,8 +1208,8 @@ app.MapPost("/api/accounts/staff", async (
     var passwordHash = BCrypt.Net.BCrypt.HashPassword(req.Password.Trim());
 
     const string insertAccSql = """
-        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive)
-        VALUES (@id, NULL, @username, @hash, @email, 1);
+        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive, ManagedBuildingId)
+        VALUES (@id, NULL, @username, @hash, @email, 1, @buildingId);
         """;
 
     await using (var cmd = new MySqlConnector.MySqlCommand(insertAccSql, connection))
@@ -1177,6 +1218,8 @@ app.MapPost("/api/accounts/staff", async (
         cmd.Parameters.AddWithValue("@username", req.Username.Trim());
         cmd.Parameters.AddWithValue("@hash", passwordHash);
         cmd.Parameters.AddWithValue("@email", req.Email.Trim());
+        var bId = string.IsNullOrWhiteSpace(req.ManagedBuildingId) || req.ManagedBuildingId == "All" ? (object)DBNull.Value : req.ManagedBuildingId.Trim();
+        cmd.Parameters.AddWithValue("@buildingId", bId);
         await cmd.ExecuteNonQueryAsync(token);
     }
 
@@ -1207,6 +1250,173 @@ app.MapPost("/api/accounts/staff", async (
     }
 
     return Results.Ok(new { accountId = accId, message = $"Đã tạo tài khoản '{req.Username}' thành công!" });
+});
+
+app.MapPut("/api/accounts/staff/{id}/building", async (
+    string id,
+    UpdateStaffBuildingRequest req,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    const string sql = "UPDATE Accounts SET ManagedBuildingId = @bId WHERE Id = @id AND ResidentId IS NULL;";
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    cmd.Parameters.AddWithValue("@id", id);
+    var bId = string.IsNullOrWhiteSpace(req.ManagedBuildingId) || req.ManagedBuildingId == "All" ? (object)DBNull.Value : req.ManagedBuildingId.Trim();
+    cmd.Parameters.AddWithValue("@bId", bId);
+    var rows = await cmd.ExecuteNonQueryAsync(token);
+    return rows > 0
+        ? Results.Ok(new { message = "Đã cập nhật tòa nhà phụ trách cho nhân viên!" })
+        : Results.NotFound(new { message = "Không tìm thấy tài khoản nhân viên" });
+});
+
+// ĐĂNG KÝ XEM NHÀ MẪU (PUBLIC LANDING & BQL)
+app.MapGet("/api/viewing-requests", async (
+    string? buildingId,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var hasFilter = !string.IsNullOrWhiteSpace(buildingId) && !string.Equals(buildingId, "All", StringComparison.OrdinalIgnoreCase);
+    var sql = """
+        SELECT
+            v.Id, v.FullName, v.PhoneNumber, v.Email, v.BuildingId,
+            COALESCE(b.Name, 'Tất cả / Chưa chọn') AS BuildingName,
+            v.ApartmentNumber, v.PreferredDate, v.Note, v.Status,
+            DATE_FORMAT(v.CreatedAt, '%d/%m/%Y %H:%i') AS CreatedAt
+        FROM ViewingRequests v
+        LEFT JOIN Buildings b ON b.Id = v.BuildingId
+        WHERE 1=1
+        """;
+    if (hasFilter) sql += " AND v.BuildingId = @bId";
+    sql += " ORDER BY v.CreatedAt DESC;";
+
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    if (hasFilter) cmd.Parameters.AddWithValue("@bId", buildingId);
+
+    var list = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        list.Add(new
+        {
+            Id = reader.GetString("Id"),
+            FullName = reader.GetString("FullName"),
+            PhoneNumber = reader.GetString("PhoneNumber"),
+            Email = reader.IsDBNull(reader.GetOrdinal("Email")) ? "" : reader.GetString("Email"),
+            BuildingId = reader.IsDBNull(reader.GetOrdinal("BuildingId")) ? null : reader.GetString("BuildingId"),
+            BuildingName = reader.GetString("BuildingName"),
+            ApartmentNumber = reader.IsDBNull(reader.GetOrdinal("ApartmentNumber")) ? "" : reader.GetString("ApartmentNumber"),
+            PreferredDate = reader.IsDBNull(reader.GetOrdinal("PreferredDate")) ? "" : reader.GetString("PreferredDate"),
+            Note = reader.IsDBNull(reader.GetOrdinal("Note")) ? "" : reader.GetString("Note"),
+            Status = reader.GetString("Status"),
+            CreatedAt = reader.GetString("CreatedAt")
+        });
+    }
+    return Results.Ok(list);
+});
+
+app.MapPost("/api/viewing-requests", async (
+    CreateViewingRequest req,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    if (string.IsNullOrWhiteSpace(req.FullName) || string.IsNullOrWhiteSpace(req.PhoneNumber))
+        return Results.BadRequest(new { message = "Vui lòng nhập Họ tên và Số điện thoại để BQL liên hệ!" });
+
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var id = $"VR-{Guid.NewGuid().ToString("N")[..8]}";
+    const string sql = """
+        INSERT INTO ViewingRequests (Id, FullName, PhoneNumber, Email, BuildingId, ApartmentNumber, PreferredDate, Note, Status)
+        VALUES (@id, @name, @phone, @email, @bId, @apt, @date, @note, 'Pending');
+        """;
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, connection);
+    cmd.Parameters.AddWithValue("@id", id);
+    cmd.Parameters.AddWithValue("@name", req.FullName.Trim());
+    cmd.Parameters.AddWithValue("@phone", req.PhoneNumber.Trim());
+    cmd.Parameters.AddWithValue("@email", (req.Email ?? "").Trim());
+    cmd.Parameters.AddWithValue("@bId", string.IsNullOrWhiteSpace(req.BuildingId) || req.BuildingId == "All" ? (object)DBNull.Value : req.BuildingId.Trim());
+    cmd.Parameters.AddWithValue("@apt", (req.ApartmentNumber ?? "").Trim());
+    cmd.Parameters.AddWithValue("@date", (req.PreferredDate ?? "").Trim());
+    cmd.Parameters.AddWithValue("@note", (req.Note ?? "").Trim());
+    await cmd.ExecuteNonQueryAsync(token);
+
+    return Results.Ok(new { id, message = "Đăng ký tham quan & xem nhà mẫu thành công! Tư vấn viên SmartBuilding sẽ liên hệ với bạn sớm nhất." });
+});
+
+app.MapPut("/api/viewing-requests/{id}/status", async (
+    string id,
+    UpdateViewingStatusRequest req,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var connection = new MySqlConnector.MySqlConnection(connStr);
+    await connection.OpenAsync(token);
+
+    var nextStatus = string.IsNullOrWhiteSpace(req.Status) ? "Confirmed" : req.Status.Trim();
+    const string sql = "UPDATE ViewingRequests SET Status = @status WHERE Id = @id;";
+    await using (var cmd = new MySqlConnector.MySqlCommand(sql, connection))
+    {
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@status", nextStatus);
+        var rows = await cmd.ExecuteNonQueryAsync(token);
+        if (rows == 0)
+            return Results.NotFound(new { message = "Không tìm thấy yêu cầu xem nhà" });
+    }
+
+    string fullName = "", email = "", phone = "", buildingName = "SmartBuilding", aptNum = "", prefDate = "";
+    const string infoSql = """
+        SELECT v.FullName, v.Email, v.PhoneNumber, COALESCE(b.Name, 'SmartBuilding') AS BuildingName, v.ApartmentNumber, v.PreferredDate
+        FROM ViewingRequests v
+        LEFT JOIN Buildings b ON b.Id = v.BuildingId
+        WHERE v.Id = @id LIMIT 1;
+        """;
+    await using (var infoCmd = new MySqlConnector.MySqlCommand(infoSql, connection))
+    {
+        infoCmd.Parameters.AddWithValue("@id", id);
+        await using var reader = await infoCmd.ExecuteReaderAsync(token);
+        if (await reader.ReadAsync(token))
+        {
+            fullName = reader.GetString("FullName");
+            email = reader.IsDBNull(reader.GetOrdinal("Email")) ? "" : reader.GetString("Email");
+            phone = reader.IsDBNull(reader.GetOrdinal("PhoneNumber")) ? "" : reader.GetString("PhoneNumber");
+            buildingName = reader.GetString("BuildingName");
+            aptNum = reader.IsDBNull(reader.GetOrdinal("ApartmentNumber")) ? "" : reader.GetString("ApartmentNumber");
+            prefDate = reader.IsDBNull(reader.GetOrdinal("PreferredDate")) ? "" : reader.GetString("PreferredDate");
+        }
+    }
+
+    bool emailSent = false;
+    string notifyNote = "";
+    if (nextStatus == "Confirmed" && !string.IsNullOrWhiteSpace(email))
+    {
+        var (sent, note) = await SendSmtpEmailAsync(
+            config,
+            email,
+            $"[SmartBuilding] Xác nhận lịch tham quan nhà mẫu - {buildingName}",
+            $"Xin chào {fullName},\n\nBan Quản Lý SmartBuilding xác nhận lịch hẹn tham quan căn hộ của bạn:\n- Tòa nhà: {buildingName} {(string.IsNullOrWhiteSpace(aptNum) ? "" : $"({aptNum})")}\n- Thời gian dự kiến: {(string.IsNullOrWhiteSpace(prefDate) ? "Theo lịch hẹn với tư vấn viên" : prefDate)}\n- Số điện thoại liên hệ: {phone}\n\nHotline hỗ trợ: 1900 8899.\nTrân trọng!",
+            token);
+        emailSent = sent;
+        notifyNote = sent ? $" Đã gửi email xác nhận tới {email}!" : $" ({note})";
+    }
+
+    return Results.Ok(new
+    {
+        message = $"Đã cập nhật trạng thái lịch xem nhà sang '{nextStatus}'!{notifyNote}",
+        emailSent,
+        contactEmail = email,
+        contactPhone = phone
+    });
 });
 
 app.MapPost("/api/accounts/{id}/toggle-status", async (
@@ -1791,8 +2001,53 @@ app.MapPost("/api/upload", async (
 
 app.Run();
 
+static async Task<(bool Sent, string Note)> SendSmtpEmailAsync(
+    IConfiguration config,
+    string toEmail,
+    string subject,
+    string body,
+    CancellationToken token)
+{
+    var smtpUser = config["Smtp:Username"];
+    var smtpPass = config["Smtp:Password"];
+    var smtpHost = config["Smtp:Host"] ?? "smtp.gmail.com";
+    var smtpPort = int.TryParse(config["Smtp:Port"], out var p) ? p : 587;
+    var fromName = config["Smtp:FromName"] ?? "SmartBuilding BQL";
+
+    if (string.IsNullOrWhiteSpace(smtpUser) || string.IsNullOrWhiteSpace(smtpPass))
+    {
+        return (false, "Chưa điền Smtp:Username và Smtp:Password (App Password 16 ký tự) trong appsettings.json");
+    }
+
+    try
+    {
+        using var mail = new System.Net.Mail.MailMessage
+        {
+            From = new System.Net.Mail.MailAddress(smtpUser, fromName),
+            Subject = subject,
+            Body = body,
+            IsBodyHtml = false
+        };
+        mail.To.Add(toEmail);
+        using var smtp = new System.Net.Mail.SmtpClient(smtpHost, smtpPort)
+        {
+            Credentials = new System.Net.NetworkCredential(smtpUser, smtpPass),
+            EnableSsl = true
+        };
+        await smtp.SendMailAsync(mail, token);
+        return (true, "OK");
+    }
+    catch (Exception ex)
+    {
+        return (false, $"Lỗi gửi SMTP: {ex.Message}");
+    }
+}
+
 public record RbacToggleRequest(string ModuleId, string RoleCode, bool Allowed, string? ActorAccountId = null);
-public record CreateStaffAccountRequest(string Username, string Email, string Password, string RoleCode, string? ActorAccountId = null);
+public record CreateStaffAccountRequest(string Username, string Email, string Password, string RoleCode, string? ManagedBuildingId = null, string? ActorAccountId = null);
+public record UpdateStaffBuildingRequest(string? ManagedBuildingId);
+public record CreateViewingRequest(string FullName, string PhoneNumber, string? Email = null, string? BuildingId = null, string? ApartmentNumber = null, string? PreferredDate = null, string? Note = null);
+public record UpdateViewingStatusRequest(string Status);
 public record CreateResidentAccountRequest(string ResidentId, string Username, string Email, string Password, string? ActorAccountId = null);
 public record UpdateResidentAccountRequest(string Username, string? Email = null, string? FullName = null, string? Phone = null, string? NewPassword = null, string? ActorAccountId = null);
 public record CreateRoleRequest(string? RoleCode, string RoleName, string? Description = null, List<string>? AssignedAccountIds = null, List<string>? InitialPermissions = null, string? ActorAccountId = null);

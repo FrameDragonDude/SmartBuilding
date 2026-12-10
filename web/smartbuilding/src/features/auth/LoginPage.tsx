@@ -4,10 +4,11 @@ import { loginStaff } from '../../data/api'
 import '../../styles/login.css'
 
 interface Props {
-  onLoginSuccess: (user: { accountId: string; username: string; fullName: string; role: string }) => void
+  onLoginSuccess: (user: { accountId: string; username: string; fullName: string; role: string; managedBuildingId?: string | null; managedBuildingName?: string | null }) => void
+  onBackToPublic?: () => void
 }
 
-export function LoginPage({ onLoginSuccess }: Props) {
+export function LoginPage({ onLoginSuccess, onBackToPublic }: Props) {
   const [username, setUsername] = useState('bql.manager01')
   const [password, setPassword] = useState('123456')
   const [loading, setLoading] = useState(false)
@@ -39,7 +40,9 @@ export function LoginPage({ onLoginSuccess }: Props) {
         accountId: res.accountId,
         username: res.username,
         fullName: res.fullName || res.username,
-        role: resolvedRole
+        role: resolvedRole,
+        managedBuildingId: res.managedBuildingId ?? null,
+        managedBuildingName: res.managedBuildingName ?? null
       }
       localStorage.setItem('smartbuilding_user', JSON.stringify(user))
       onLoginSuccess(user)
@@ -135,6 +138,17 @@ export function LoginPage({ onLoginSuccess }: Props) {
               Lễ tân
             </button>
           </div>
+          {onBackToPublic && (
+            <div style={{ marginTop: '14px', textAlign: 'center' }}>
+              <button
+                type="button"
+                onClick={onBackToPublic}
+                style={{ background: 'transparent', border: 'none', color: '#2563eb', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                ← Quay lại trang giới thiệu & Đăng ký xem nhà
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

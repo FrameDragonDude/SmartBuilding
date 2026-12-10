@@ -6,11 +6,14 @@ import {
   getResidentMetrics,
   getApartments,
   createResident,
+  getViewingRequests,
+  updateViewingRequestStatus,
   type Resident,
   type ResidentDetail,
   type ResidentSummaryMetrics,
   type ApartmentOption,
-  type CreateResidentPayload
+  type CreateResidentPayload,
+  type ViewingRequestItem
 } from '../../data/api'
 import '../../styles/residents.css'
 
@@ -88,10 +91,13 @@ export function ResidentsPage({
   }, [triggerCreateModal, onResetTriggerCreate])
 
   // Load data function
+  const [viewingRequests, setViewingRequests] = useState<ViewingRequestItem[]>([])
+  const [isViewingModalOpen, setIsViewingModalOpen] = useState(false)
+
   const loadData = async () => {
     try {
       const targetBuilding = buildingFilter !== 'All' ? buildingFilter : (buildingId !== 'All' ? buildingId : undefined)
-      const [resData, metricData, aptData] = await Promise.all([
+      const [resData, metricData, aptData, vrData] = await Promise.all([
         getResidents({
           search: search || undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
@@ -99,8 +105,10 @@ export function ResidentsPage({
           buildingId: targetBuilding
         }),
         getResidentMetrics(targetBuilding),
-        getApartments(targetBuilding)
+        getApartments(targetBuilding),
+        getViewingRequests(targetBuilding).catch(() => [])
       ])
+      setViewingRequests(vrData)
 
       setItems(resData)
       setMetrics(metricData)
@@ -354,6 +362,13 @@ export function ResidentsPage({
             >
               <Icon name="tune" /> Bộ lọc
               {activeFilterCount > 0 && <span className="filter-badge">{activeFilterCount}</span>}
+            </button>
+            <button
+              className="secondary-button"
+              onClick={() => setIsViewingModalOpen(true)}
+              title="Xem danh sách khách hàng đăng ký tham quan nhà mẫu từ trang chủ"
+            >
+              <Icon name="event_available" /> Lịch hẹn xem nhà ({viewingRequests.filter(v => v.status === 'Pending').length})
             </button>
             <button
               className="action-add-btn"
@@ -898,6 +913,92 @@ export function ResidentsPage({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Lịch hẹn xem nhà mẫu */}
+      {isViewingModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsViewingModalOpen(false)}>
+          <div className="modal-content" style={{ maxWidth: '760px', width: '92%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3>Khách đăng ký tham quan & xem nhà mẫu ({viewingRequests.length})</h3>
+                <small style={{ color: '#64748b' }}>Nguồn: Trang giới thiệu dự án SmartBuilding (Công khai)</small>
+              </div>
+              <button className="close-btn" onClick={() => setIsViewingModalOpen(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div style={{ maxHeight: '420px', overflowY: 'auto', padding: '12px 0' }}>
+              {viewingRequests.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px', color: '#64748b' }}>Chưa có khách nào đăng ký xem nhà.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {viewingRequests.map(vr => (
+                    <div key={vr.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div>
+                        <strong style={{ fontSize: '14px', color: '#0f172a' }}>{vr.fullName}</strong>{' '}
+                        <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>• {vr.phoneNumber}</span>
+                        <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
+                          Tòa quan tâm: <strong>{vr.buildingName}</strong> {vr.apartmentNumber ? `(${vr.apartmentNumber})` : ''} • Ngày hẹn: {vr.preferredDate || 'Linh hoạt'}
+                        </div>
+                        {vr.note && <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>Ghi chú: {vr.note}</div>}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span className={`badge ${vr.status === 'Completed' ? 'green' : vr.status === 'Confirmed' ? 'blue' : vr.status === 'Cancelled' ? 'red' : 'amber'}`}>
+                          {vr.status === 'Pending' ? 'Chờ liên hệ' : vr.status === 'Confirmed' ? 'Đã hẹn lịch' : vr.status === 'Completed' ? 'Đã xem nhà' : 'Đã hủy'}
+                        </span>
+                        {vr.status === 'Pending' && (
+                          <button
+                            className="secondary-button"
+                            style={{ padding: '4px 10px', fontSize: '11px' }}
+                            onClick={async () => {
+                              const res = await updateViewingRequestStatus(vr.id, 'Confirmed')
+                              loadData()
+                              alert(res.message)
+                            }}
+                          >
+                            Xác nhận lịch
+                          </button>
+                        )}
+                        {vr.status === 'Confirmed' && (
+                          <button
+                            className="approve-button"
+                            style={{ padding: '4px 10px', fontSize: '11px' }}
+                            onClick={async () => {
+                              const res = await updateViewingRequestStatus(vr.id, 'Completed')
+                              loadData()
+                              alert(res.message)
+                            }}
+                          >
+                            Hoàn tất
+                          </button>
+                        )}
+                        {vr.email && (
+                          <a
+                            href={`mailto:${vr.email}?subject=${encodeURIComponent(`[SmartBuilding] Xác nhận lịch tham quan ${vr.buildingName}`)}&body=${encodeURIComponent(`Xin chào ${vr.fullName},\n\nBan Quản Lý SmartBuilding xác nhận lịch tham quan căn hộ tại ${vr.buildingName} ${vr.apartmentNumber ? `(${vr.apartmentNumber})` : ''} vào ngày ${vr.preferredDate || 'theo lịch hẹn'}.\n\nHotline: 1900 8899.`)}`}
+                            className="secondary-button"
+                            style={{ padding: '4px 8px', fontSize: '11px', textDecoration: 'none' }}
+                          >
+                            Gửi Gmail
+                          </a>
+                        )}
+                        {vr.phoneNumber && (
+                          <a
+                            href={`tel:${vr.phoneNumber}`}
+                            className="secondary-button"
+                            style={{ padding: '4px 8px', fontSize: '11px', textDecoration: 'none' }}
+                          >
+                            Gọi SĐT
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

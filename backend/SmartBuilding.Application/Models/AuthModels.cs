@@ -25,5 +25,7 @@ public class AuthResponse
     public string FullName { get; set; } = string.Empty;
     public string RoleCode { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
+    public string? ManagedBuildingId { get; set; }
+    public string? ManagedBuildingName { get; set; }
     public string Message { get; set; } = string.Empty;
 }

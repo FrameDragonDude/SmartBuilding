@@ -880,6 +880,8 @@ export type StaffAccountItem = {
   username: string
   email: string
   isActive: boolean
+  managedBuildingId?: string | null
+  managedBuildingName?: string | null
   roleCode: string
   roleName: string
   roleDescription: string
@@ -999,6 +1001,8 @@ export async function loginStaff(usernameOrEmail: string, password: string): Pro
   roleCode?: string
   roleName?: string
   role?: string
+  managedBuildingId?: string | null
+  managedBuildingName?: string | null
   message: string
 }> {
   const res = await fetch(`${apiUrl}/auth/login`, {
@@ -1197,6 +1201,68 @@ export async function uploadImageFile(file: File, folder: 'uploads' | 'complaint
     throw new Error(json.message || `Không thể tải ảnh lên máy chủ (HTTP ${res.status})`)
   }
   return json.url as string
+}
+
+export async function updateStaffBuilding(id: string, managedBuildingId: string | null): Promise<{ message: string }> {
+  const res = await fetch(`${apiUrl}/accounts/staff/${id}/building`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ managedBuildingId })
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) throw new Error(json.message || 'Không thể cập nhật tòa nhà phụ trách')
+  return json
+}
+
+export type ViewingRequestItem = {
+  id: string
+  fullName: string
+  phoneNumber: string
+  email: string
+  buildingId: string | null
+  buildingName: string
+  apartmentNumber: string
+  preferredDate: string
+  note: string
+  status: 'Pending' | 'Confirmed' | 'Completed' | 'Cancelled' | string
+  createdAt: string
+}
+
+export async function getViewingRequests(buildingId?: string): Promise<ViewingRequestItem[]> {
+  const query = buildingId && buildingId !== 'All' ? `?buildingId=${encodeURIComponent(buildingId)}` : ''
+  const res = await fetch(`${apiUrl}/viewing-requests${query}`)
+  if (!res.ok) return []
+  return res.json()
+}
+
+export async function createViewingRequest(payload: {
+  fullName: string
+  phoneNumber: string
+  email?: string
+  buildingId?: string
+  apartmentNumber?: string
+  preferredDate?: string
+  note?: string
+}): Promise<{ id: string; message: string }> {
+  const res = await fetch(`${apiUrl}/viewing-requests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) throw new Error(json.message || 'Không thể gửi đăng ký xem nhà')
+  return json
+}
+
+export async function updateViewingRequestStatus(id: string, status: string): Promise<{ message: string; emailSent?: boolean; contactEmail?: string; contactPhone?: string }> {
+  const res = await fetch(`${apiUrl}/viewing-requests/${id}/status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  })
+  const json = await parseJsonSafe(res)
+  if (!res.ok) throw new Error(json.message || 'Không thể cập nhật trạng thái')
+  return json
 }
 
 
