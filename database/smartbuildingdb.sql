@@ -709,7 +709,7 @@ INSERT INTO UtilityUsages (Id, MeterId, BillingMonth, BillingYear, PreviousReadi
 
 -- 12. AMENITIES
 INSERT INTO Amenities (Id, Name, ImageUrl, MaxCapacity, OpenTime, CloseTime, SlotDurationMinutes, IsActive) VALUES 
-    ('Amn1', N'Khu Vườn Nướng BBQ Tầng Thượng', 'http://localhost:5169/storage/amenities/bbq.jpg',    20, '16:00:00', '22:00:00', 120, 1),
+    ('Amn1', N'Khu Vườn Nướng BBQ',             'http://localhost:5169/storage/amenities/bbq.jpg',    20, '16:00:00', '22:00:00', 120, 1),
     ('Amn2', N'Sân Tennis Tiêu Chuẩn Quốc Tế',  'http://localhost:5169/storage/amenities/tennis.jpg', 4,  '06:00:00', '22:00:00', 60,  1),
     ('Amn3', N'Hồ Bơi Vô Cực Khối Aqua',         'http://localhost:5169/storage/amenities/pool.jpg',   50, '05:30:00', '21:00:00', 120, 1),
     ('Amn4', N'Phòng Tập Gym & Cardio',          'http://localhost:5169/storage/amenities/gym.jpg',    30, '05:00:00', '22:30:00', 90,  1),

@@ -12,10 +12,32 @@ class TienIchScreen extends StatelessWidget {
 
   const TienIchScreen({super.key, this.residentId, this.apartmentId});
 
+  int? _parseTimeToMinutes(String raw) {
+    final parts = raw.trim().split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return null;
+    return h * 60 + m;
+  }
+
+  String _formatMinutes(int totalMinutes) {
+    final normalized = totalMinutes % (24 * 60);
+    final h = (normalized ~/ 60).toString().padLeft(2, '0');
+    final m = (normalized % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
   void _showBookingBottomSheet(BuildContext context, AmenityModel amenity) {
     int guests = 1;
     DateTime selectedDate = DateTime.now().add(const Duration(days: 1));
-    TimeOfDay selectedTime = const TimeOfDay(hour: 18, minute: 0);
+    final openMinutes = _parseTimeToMinutes(amenity.openTime) ?? (6 * 60);
+    final closeMinutes = _parseTimeToMinutes(amenity.closeTime) ?? (22 * 60);
+    final defaultStart = (18 * 60 >= openMinutes && 18 * 60 + amenity.slotDurationMinutes <= closeMinutes)
+        ? 18 * 60
+        : openMinutes;
+    TimeOfDay selectedTime = TimeOfDay(hour: defaultStart ~/ 60, minute: defaultStart % 60);
+    String? timeError;
     final cubit = context.read<TienIchCubit>();
     final parentContext = context;
 
@@ -116,6 +138,65 @@ class TienIchScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
 
+                  // Select Start Time
+                  Builder(
+                    builder: (_) {
+                      final startMin = selectedTime.hour * 60 + selectedTime.minute;
+                      final endMin = startMin + amenity.slotDurationMinutes;
+                      final startText = _formatMinutes(startMin);
+                      final endText = _formatMinutes(endMin);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Giờ bắt đầu:',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                              ),
+                              TextButton.icon(
+                                icon: const Icon(Icons.access_time, size: 16, color: AppColors.secondary),
+                                label: Text(
+                                  '$startText → $endText (${amenity.slotDurationMinutes} phút)',
+                                  style: const TextStyle(color: AppColors.secondary, fontWeight: FontWeight.bold),
+                                ),
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: selectedTime,
+                                  );
+                                  if (picked != null) {
+                                    final pickedMin = picked.hour * 60 + picked.minute;
+                                    setModalState(() {
+                                      selectedTime = picked;
+                                      if (pickedMin < openMinutes ||
+                                          pickedMin + amenity.slotDurationMinutes > closeMinutes) {
+                                        timeError =
+                                            'Khung giờ phải nằm trong ${amenity.openTime} - ${amenity.closeTime} (thời lượng ${amenity.slotDurationMinutes} phút).';
+                                      } else {
+                                        timeError = null;
+                                      }
+                                    });
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                          if (timeError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                timeError!,
+                                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
                   // Select Guests
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -156,6 +237,14 @@ class TienIchScreen extends StatelessWidget {
                   // Submit Button
                   ElevatedButton(
                     onPressed: () async {
+                      final startMin = selectedTime.hour * 60 + selectedTime.minute;
+                      if (startMin < openMinutes || startMin + amenity.slotDurationMinutes > closeMinutes) {
+                        setModalState(() {
+                          timeError =
+                              'Vui lòng chọn giờ trong khoảng ${amenity.openTime} - ${amenity.closeTime} (đủ ${amenity.slotDurationMinutes} phút).';
+                        });
+                        return;
+                      }
                       final startTime = DateTime(
                         selectedDate.year,
                         selectedDate.month,
