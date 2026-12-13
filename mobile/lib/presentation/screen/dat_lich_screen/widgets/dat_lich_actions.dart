@@ -59,7 +59,7 @@ class DatLichActions extends StatelessWidget {
               size: 20,
             ),
             label: const Text(
-              'Chia sẻ mã vé cho khách mời (10 người)',
+              'Chia sẻ mã vé cho khách mời',
               style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 14,

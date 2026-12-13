@@ -25,7 +25,19 @@ class HoaDonScreen extends StatelessWidget {
         );
   }
 
-  IconData _getItemIcon(String itemType) {
+  bool _isMotorbikeParking(String description) {
+    final d = description.toLowerCase();
+    return d.contains('xe máy') ||
+        d.contains('xe may') ||
+        d.contains('motorbike') ||
+        d.contains('motorcycle') ||
+        d.contains('scooter') ||
+        d.contains('xe điện') ||
+        d.contains('xe dap') ||
+        d.contains('xe đạp');
+  }
+
+  IconData _getItemIcon(String itemType, {String description = ''}) {
     switch (itemType.toLowerCase()) {
       case 'managementfee':
         return Icons.apartment_rounded;
@@ -34,7 +46,9 @@ class HoaDonScreen extends StatelessWidget {
       case 'water':
         return Icons.water_drop_outlined;
       case 'parkingfee':
-        return Icons.directions_car_outlined;
+        return _isMotorbikeParking(description)
+            ? Icons.two_wheeler_outlined
+            : Icons.directions_car_outlined;
       default:
         return Icons.receipt_outlined;
     }
@@ -186,7 +200,10 @@ class HoaDonScreen extends StatelessWidget {
                       }
 
                       return InvoiceItemData(
-                        icon: _getItemIcon(item.itemType),
+                        icon: _getItemIcon(
+                          item.itemType,
+                          description: item.description,
+                        ),
                         iconColor: _getItemIconColor(item.itemType),
                         iconBgColor: _getItemIconBgColor(item.itemType),
                         title: item.description,
@@ -865,28 +882,26 @@ class HoaDonScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.history_rounded,
-                          color: AppColors.secondary, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Lịch sử Giao dịch & Hóa đơn',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
+                  const Icon(Icons.history_rounded, color: AppColors.secondary, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Lịch sử Giao dịch & Hóa đơn',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
                       ),
-                    ],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                  const SizedBox(width: 8),
 
                   // Search / Select Year Dropdown
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: AppColors.lightBlueContainer,
                       borderRadius: BorderRadius.circular(12),
@@ -900,6 +915,7 @@ class HoaDonScreen extends StatelessWidget {
                             : 2026,
                         icon: const Icon(Icons.arrow_drop_down_rounded,
                             color: AppColors.secondary),
+                        isDense: true,
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -913,7 +929,7 @@ class HoaDonScreen extends StatelessWidget {
                         items: availableYears.map((yr) {
                           return DropdownMenuItem<int>(
                             value: yr,
-                            child: Text(yr == 0 ? 'Tất cả các năm' : 'Năm $yr'),
+                            child: Text(yr == 0 ? 'Tất cả' : 'Năm $yr'),
                           );
                         }).toList(),
                       ),

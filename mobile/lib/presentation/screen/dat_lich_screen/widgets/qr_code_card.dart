@@ -116,6 +116,9 @@ class QrCodeCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -129,6 +132,9 @@ class QrCodeCard extends StatelessWidget {
                       color: AppColors.textPrimary,
                       fontSize: 14,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -148,6 +154,9 @@ class QrCodeCard extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                         color: AppColors.secondary,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
                     ),
                   ),
                 ),
@@ -541,6 +550,7 @@ class QrCodeCard extends StatelessWidget {
     required Widget valueWidget,
   }) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(
           icon,
@@ -555,8 +565,13 @@ class QrCodeCard extends StatelessWidget {
             color: AppColors.textSecondary,
           ),
         ),
-        const Spacer(),
-        valueWidget,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: valueWidget,
+          ),
+        ),
       ],
     );
   }

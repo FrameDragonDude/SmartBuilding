@@ -99,7 +99,7 @@ class _ApartmentMembersSectionState extends State<ApartmentMembersSection> {
                 const Spacer(),
 
                 Icon(
-                  _isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                  _isExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
                   color: AppColors.textSecondary,
                   size: 24,
                 ),

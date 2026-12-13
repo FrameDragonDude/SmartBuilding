@@ -261,6 +261,19 @@ CREATE TABLE Accounts (
     CONSTRAINT FK_Accounts_Residents FOREIGN KEY (ResidentId) REFERENCES Residents(Id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE PasswordResetOtps (
+    Id VARCHAR(36) NOT NULL PRIMARY KEY,
+    AccountId VARCHAR(36) NOT NULL,
+    CodeHash VARCHAR(100) NOT NULL,
+    ExpiresAt DATETIME(6) NOT NULL,
+    Attempts INT NOT NULL DEFAULT 0,
+    CreatedAt DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UsedAt DATETIME(6) NULL,
+    INDEX IX_PasswordResetOtps_Account_Created (AccountId, CreatedAt),
+    CONSTRAINT FK_PasswordResetOtps_Accounts FOREIGN KEY (AccountId)
+        REFERENCES Accounts(Id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE Roles (
     Id VARCHAR(36) PRIMARY KEY DEFAULT (UUID()),
     RoleCode VARCHAR(50) NOT NULL UNIQUE,

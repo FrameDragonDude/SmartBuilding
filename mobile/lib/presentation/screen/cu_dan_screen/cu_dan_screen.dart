@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../configs/theme/app_color.dart';
 import '../../../data/model/resident_profile_model.dart';
+import '../../../common/services/auth_session.dart';
 import '../auth/login_screen.dart';
 import 'cubit/cu_dan_cubit.dart';
 import 'cubit/cu_dan_state.dart';
+import 'widgets/apartment_members_section.dart';
 import 'widgets/resident_profile_card.dart';
 import 'widgets/residence_contract_card.dart';
-import 'widgets/apartment_members_section.dart';
 import 'widgets/legal_documents_section.dart';
 import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
@@ -214,8 +215,10 @@ class _CuDanScreenState extends State<CuDanScreen> {
             child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
+              await AuthSession.clear();
+              if (!parentContext.mounted) return;
               Navigator.pushAndRemoveUntil(
                 parentContext,
                 MaterialPageRoute(builder: (context) => const LoginScreen()),

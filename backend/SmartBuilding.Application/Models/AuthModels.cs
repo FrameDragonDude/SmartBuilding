@@ -29,3 +29,17 @@ public class AuthResponse
     public string? ManagedBuildingName { get; set; }
     public string Message { get; set; } = string.Empty;
 }
+
+public class PasswordResetRequest
+{
+    public string Contact { get; set; } = string.Empty;
+}
+
+public class PasswordResetConfirmRequest
+{
+    public string Contact { get; set; } = string.Empty;
+    public string Otp { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public sealed record PasswordResetOtp(string AccountId, string Destination, string Code, bool IsEmail);

@@ -2,6 +2,7 @@ using SmartBuilding.Application.Abstractions.Persistence;
 using SmartBuilding.Application.Models;
 using SmartBuilding.Infrastructure;
 using SmartBuilding.Infrastructure.Data;
+using SmartBuilding.API.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
@@ -14,11 +15,13 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .AllowAnyHeader()
     .AllowAnyMethod()));
 builder.Services.AddInfrastructure(connectionString);
+builder.Services.AddHttpClient<IPasswordResetDeliveryService, PasswordResetDeliveryService>();
 var app = builder.Build();
 app.UseCors();
 app.UseStaticFiles();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
+await PasswordResetSchema.EnsureAsync(connectionString);
 
 // 0. TÒA NHÀ (BUILDINGS)
 
@@ -1323,6 +1326,87 @@ app.MapPost("/api/auth/register", async (
     {
         return Results.Problem(detail: ex.Message, statusCode: 400, title: "Lỗi đăng ký");
     }
+});
+
+app.MapPost("/api/auth/password-reset/request", async (
+    PasswordResetRequest request,
+    IAuthRepository repository,
+    IPasswordResetDeliveryService delivery,
+    ILogger<Program> logger,
+    CancellationToken token) =>
+{
+    if (!PasswordResetValidation.TryNormalizeContact(request.Contact, out var contact, out var isEmail))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập email hoặc số điện thoại hợp lệ." });
+    }
+
+    var reset = await repository.CreatePasswordResetOtpAsync(contact, isEmail, token);
+    const string genericMessage = "Nếu thông tin thuộc tài khoản cư dân, mã OTP sẽ được gửi đến bạn.";
+    if (reset is null)
+    {
+        return Results.Ok(new { message = genericMessage });
+    }
+
+    try
+    {
+        var sent = await delivery.SendAsync(reset.Destination, reset.Code, reset.IsEmail, token);
+        if (!sent && !app.Environment.IsDevelopment())
+        {
+            logger.LogError("No password reset delivery provider is configured.");
+            return Results.Problem(
+                title: "Chưa cấu hình dịch vụ gửi OTP.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (!sent)
+        {
+            return Results.Ok(new { message = genericMessage, debugOtp = reset.Code });
+        }
+
+        return Results.Ok(new { message = genericMessage });
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        logger.LogError(exception, "Could not deliver a password reset OTP.");
+        return Results.Problem(
+            title: "Không thể gửi OTP lúc này. Vui lòng thử lại sau.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+app.MapPost("/api/auth/password-reset/confirm", async (
+    PasswordResetConfirmRequest request,
+    IAuthRepository repository,
+    CancellationToken token) =>
+{
+    if (!PasswordResetValidation.TryNormalizeContact(request.Contact, out var contact, out var isEmail))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập email hoặc số điện thoại hợp lệ." });
+    }
+
+    if (!PasswordResetValidation.IsValidOtp(request.Otp))
+    {
+        return Results.BadRequest(new { message = "Mã OTP phải gồm 6 chữ số." });
+    }
+
+    if (!PasswordResetValidation.IsStrongPassword(request.NewPassword))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Mật khẩu phải có từ 8 đến 128 ký tự, gồm chữ hoa, chữ thường và chữ số."
+        });
+    }
+
+    var reset = await repository.ResetPasswordAsync(
+        contact,
+        isEmail,
+        request.Otp,
+        request.NewPassword,
+        token);
+
+    return reset
+        ? Results.Ok(new { message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." })
+        : Results.BadRequest(new { message = "OTP không đúng, đã hết hạn hoặc đã được sử dụng." });
 });
 
 

@@ -14,12 +14,15 @@ import 'package:mobile/presentation/screen/thong_bao_screen/thong_bao_screen.dar
 import 'package:mobile/presentation/screen/tien_ich_screen/tien_ich_screen.dart';
 
 import 'package:mobile/common/services/notification_service.dart';
+import 'package:mobile/common/services/auth_session.dart';
 import 'configs/theme/app_color.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService().initialize();
-  runApp(const MyApp());
+  final isLoggedIn = await AuthSession.isLoggedIn();
+  final residentId = isLoggedIn ? await AuthSession.getResidentId() : 'Res1';
+  runApp(MyApp(isLoggedIn: isLoggedIn, residentId: residentId));
 }
 
 class AppScrollBehavior extends MaterialScrollBehavior {
@@ -33,7 +36,14 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool isLoggedIn;
+  final String residentId;
+
+  const MyApp({
+    super.key,
+    this.isLoggedIn = false,
+    this.residentId = 'Res1',
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +53,9 @@ class MyApp extends StatelessWidget {
       title: 'Smart Building',
       scrollBehavior: AppScrollBehavior(),
       theme: ThemeData.light(),
-      home: const LoginScreen(),
+      home: isLoggedIn
+          ? MainNavigationScreen(residentId: residentId)
+          : const LoginScreen(),
     );
   }
 }
@@ -281,8 +293,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
+              await AuthSession.clear();
+              if (!parentContext.mounted) return;
               Navigator.pushAndRemoveUntil(
                 parentContext,
                 MaterialPageRoute(builder: (context) => const LoginScreen()),
