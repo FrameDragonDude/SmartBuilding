@@ -46,10 +46,17 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         string? status,
         string? contractType,
         string? buildingId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? debtStatus = null)
     {
         const string sql = """
-            SELECT a.Id ApartmentId, a.ApartmentNumber, a.Status ApartmentStatus,
+            SELECT a.Id ApartmentId, a.ApartmentNumber,
+                   CASE
+                       WHEN a.Status = 'UnderMaintenance' THEN 'UnderMaintenance'
+                       WHEN a.Status = 'Reserved' THEN 'Reserved'
+                       WHEN r.Id IS NOT NULL THEN 'Occupied'
+                       ELSE 'Available'
+                   END AS ApartmentStatus,
                    r.Id ResidentId, r.FullName, r.PhoneNumber, r.Email, ah.ContractType
             FROM Apartments a
             JOIN Floors f ON f.Id = a.FloorId
@@ -57,9 +64,22 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             LEFT JOIN Residents r ON r.Id = ah.ResidentId
             WHERE (@search IS NULL OR @search = '' OR a.ApartmentNumber LIKE CONCAT('%', @search, '%')
                 OR r.FullName LIKE CONCAT('%', @search, '%') OR r.PhoneNumber LIKE CONCAT('%', @search, '%'))
-              AND (@status IS NULL OR @status = '' OR @status = 'All' OR a.Status = @status)
+              AND (@status IS NULL OR @status = '' OR @status = 'All'
+                OR (@status = 'UnderMaintenance' AND a.Status = 'UnderMaintenance')
+                OR (@status = 'Reserved' AND a.Status = 'Reserved')
+                OR (@status = 'Occupied' AND a.Status NOT IN ('UnderMaintenance', 'Reserved') AND r.Id IS NOT NULL)
+                OR (@status = 'Available' AND a.Status NOT IN ('UnderMaintenance', 'Reserved') AND r.Id IS NULL))
               AND (@contractType IS NULL OR @contractType = '' OR @contractType = 'All' OR ah.ContractType = @contractType)
               AND (@buildingId IS NULL OR @buildingId = '' OR @buildingId = 'All' OR f.BuildingId = @buildingId)
+              AND (@debtStatus IS NULL OR @debtStatus = '' OR @debtStatus = 'All'
+                OR (@debtStatus = 'Unpaid' AND EXISTS (
+                    SELECT 1 FROM MonthlyInvoices mi
+                    WHERE mi.ApartmentId = a.Id AND mi.Status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+                ))
+                OR (@debtStatus = 'Paid' AND NOT EXISTS (
+                    SELECT 1 FROM MonthlyInvoices mi
+                    WHERE mi.ApartmentId = a.Id AND mi.Status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+                )))
             ORDER BY a.ApartmentNumber LIMIT 200;
             """;
 
@@ -70,6 +90,7 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         command.Parameters.AddWithValue("@status", string.IsNullOrWhiteSpace(status) ? DBNull.Value : status.Trim());
         command.Parameters.AddWithValue("@contractType", string.IsNullOrWhiteSpace(contractType) ? DBNull.Value : contractType.Trim());
         command.Parameters.AddWithValue("@buildingId", string.IsNullOrWhiteSpace(buildingId) ? DBNull.Value : buildingId.Trim());
+        command.Parameters.AddWithValue("@debtStatus", string.IsNullOrWhiteSpace(debtStatus) ? DBNull.Value : debtStatus.Trim());
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var result = new List<ResidentListItem>();
@@ -96,7 +117,7 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             SELECT a.Id ApartmentId, a.ApartmentNumber, a.Area, a.RoomsCount, a.BathroomsCount, a.Status ApartmentStatus,
                    f.FloorNumber, f.Description AS FloorDescription, b.Name AS BuildingName,
                    r.Id ResidentId, r.FullName, r.IdentityCardNumber, r.PhoneNumber, r.Email, r.DateOfBirth, r.Gender, r.AvatarUrl, r.CreatedAt ResidentCreatedAt,
-                   ah.ContractType, ah.StartDate AS ContractStartDate, ah.EndDate AS ContractEndDate
+                   ah.ContractType, ah.StartDate AS ContractStartDate, ah.EndDate AS ContractEndDate, ah.ContractFileUrl
             FROM Apartments a
             JOIN Floors f ON f.Id = a.FloorId
             JOIN Buildings b ON b.Id = f.BuildingId
@@ -146,6 +167,7 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 GetNullableString(reader, "ContractType"),
                 GetNullableDateTime(reader, "ContractStartDate"),
                 GetNullableDateTime(reader, "ContractEndDate"),
+                GetNullableString(reader, "ContractFileUrl"),
                 [],
                 [],
                 []);
@@ -241,8 +263,8 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
         const string sql = """
             SELECT 
                 COUNT(a.Id) AS TotalApartments,
-                COALESCE(SUM(CASE WHEN a.Status = 'Occupied' THEN 1 ELSE 0 END), 0) AS OccupiedApartments,
-                COALESCE(SUM(CASE WHEN a.Status = 'Available' THEN 1 ELSE 0 END), 0) AS AvailableApartments,
+                COALESCE(SUM(CASE WHEN a.Status <> 'UnderMaintenance' AND EXISTS (SELECT 1 FROM ApartmentHistories ah WHERE ah.ApartmentId = a.Id AND ah.IsCurrent = 1) THEN 1 ELSE 0 END), 0) AS OccupiedApartments,
+                COALESCE(SUM(CASE WHEN a.Status <> 'UnderMaintenance' AND NOT EXISTS (SELECT 1 FROM ApartmentHistories ah WHERE ah.ApartmentId = a.Id AND ah.IsCurrent = 1) THEN 1 ELSE 0 END), 0) AS AvailableApartments,
                 COALESCE((SELECT COUNT(DISTINCT ah2.ResidentId)
                           FROM ApartmentHistories ah2
                           JOIN Apartments a2 ON a2.Id = ah2.ApartmentId
@@ -331,6 +353,24 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 if (existingId != null && existingId != DBNull.Value)
                 {
                     residentId = existingId.ToString()!;
+
+                    if (string.Equals(request.ContractType, "Owner", StringComparison.OrdinalIgnoreCase))
+                    {
+                        const string countOwnedSql = """
+                            SELECT COUNT(*) FROM ApartmentHistories
+                            WHERE ResidentId = @ResidentId AND IsCurrent = 1 AND ContractType = 'Owner' AND ApartmentId <> @ApartmentId;
+                            """;
+                        await using var countCmd = new MySqlCommand(countOwnedSql, connection, transaction);
+                        countCmd.Parameters.AddWithValue("@ResidentId", residentId);
+                        countCmd.Parameters.AddWithValue("@ApartmentId", request.ApartmentId);
+                        var ownedCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync(cancellationToken));
+                        if (ownedCount >= 1 && !request.AntiSpeculationCommitted)
+                        {
+                            var minMonths = request.HoldingMonths >= 12 ? request.HoldingMonths : 24;
+                            throw new InvalidOperationException($"Cư dân (CCCD {request.IdentityCardNumber.Trim()}) hiện đã sở hữu {ownedCount} căn hộ. Để mua thêm căn hộ thứ {ownedCount + 1}, bắt buộc phải ký Hợp đồng Cam kết Chống đầu cơ (không chuyển nhượng/bán chênh giá tối thiểu {minMonths} tháng)!");
+                        }
+                    }
+
                     // Update contact info
                     const string updateResSql = """
                         UPDATE Residents
@@ -374,11 +414,20 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 await deactCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            // Insert new contract history
+            // Insert new contract history (with optional anti-speculation lock-in period & clause)
             var historyId = "AH" + Guid.NewGuid().ToString("N")[..8];
+            var isAntiSpeculation = string.Equals(request.ContractType, "Owner", StringComparison.OrdinalIgnoreCase) && request.AntiSpeculationCommitted;
+            var holdingMonths = Math.Clamp(request.HoldingMonths > 0 ? request.HoldingMonths : 24, 12, 60);
+            DateTime? lockEndDate = isAntiSpeculation ? request.StartDate.AddMonths(holdingMonths) : null;
+            string? contractClause = !string.IsNullOrWhiteSpace(request.ContractFileUrl)
+                ? request.ContractFileUrl.Trim()
+                : (isAntiSpeculation
+                    ? $"ANTI_SPECULATION:{holdingMonths}M|{(string.IsNullOrWhiteSpace(request.ContractNote) ? "Cam kết không bán chênh giá / không đầu cơ thâu tóm" : request.ContractNote.Trim())}"
+                    : null);
+
             const string insertHistSql = """
-                INSERT INTO ApartmentHistories (Id, ApartmentId, ResidentId, ContractType, StartDate, IsCurrent)
-                VALUES (@Id, @ApartmentId, @ResidentId, @ContractType, @StartDate, 1);
+                INSERT INTO ApartmentHistories (Id, ApartmentId, ResidentId, ContractType, StartDate, EndDate, ContractFileUrl, IsCurrent)
+                VALUES (@Id, @ApartmentId, @ResidentId, @ContractType, @StartDate, @EndDate, @ContractFileUrl, 1);
                 """;
             await using (var histCmd = new MySqlCommand(insertHistSql, connection, transaction))
             {
@@ -387,6 +436,8 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 histCmd.Parameters.AddWithValue("@ResidentId", residentId);
                 histCmd.Parameters.AddWithValue("@ContractType", request.ContractType);
                 histCmd.Parameters.AddWithValue("@StartDate", request.StartDate.ToString("yyyy-MM-dd"));
+                histCmd.Parameters.AddWithValue("@EndDate", lockEndDate.HasValue ? lockEndDate.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+                histCmd.Parameters.AddWithValue("@ContractFileUrl", (object?)contractClause ?? DBNull.Value);
                 await histCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
@@ -398,6 +449,48 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                 await aptCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
+            // Tự động cấp tài khoản Mobile (Role R8 - Resident) nếu cư dân chưa có tài khoản
+            const string checkAccSql = "SELECT COUNT(*) FROM Accounts WHERE ResidentId = @ResidentId;";
+            await using (var chkAccCmd = new MySqlCommand(checkAccSql, connection, transaction))
+            {
+                chkAccCmd.Parameters.AddWithValue("@ResidentId", residentId);
+                var hasAcc = Convert.ToInt32(await chkAccCmd.ExecuteScalarAsync(cancellationToken)) > 0;
+                if (!hasAcc)
+                {
+                    var accId = "Acc_" + Guid.NewGuid().ToString("N")[..8];
+                    var baseUsername = request.PhoneNumber.Trim();
+                    const string checkUserSql = "SELECT COUNT(*) FROM Accounts WHERE Username = @U;";
+                    await using var uCmd = new MySqlCommand(checkUserSql, connection, transaction);
+                    uCmd.Parameters.AddWithValue("@U", baseUsername);
+                    if (Convert.ToInt32(await uCmd.ExecuteScalarAsync(cancellationToken)) > 0)
+                    {
+                        baseUsername = $"{baseUsername}_{residentId.ToLowerInvariant()}";
+                    }
+
+                    var pwdHash = BCrypt.Net.BCrypt.HashPassword("123456");
+                    const string insAccSql = """
+                        INSERT INTO Accounts (Id, ResidentId, Username, PasswordHash, Email, IsActive, CreatedAt)
+                        VALUES (@Id, @ResidentId, @Username, @Hash, @Email, 1, NOW(6));
+                        """;
+                    await using (var accCmd = new MySqlCommand(insAccSql, connection, transaction))
+                    {
+                        accCmd.Parameters.AddWithValue("@Id", accId);
+                        accCmd.Parameters.AddWithValue("@ResidentId", residentId);
+                        accCmd.Parameters.AddWithValue("@Username", baseUsername);
+                        accCmd.Parameters.AddWithValue("@Hash", pwdHash);
+                        accCmd.Parameters.AddWithValue("@Email", (object?)request.Email?.Trim() ?? DBNull.Value);
+                        await accCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
+                    const string insRoleSql = "INSERT IGNORE INTO UserRoles (AccountId, RoleId) VALUES (@AccountId, 'R8');";
+                    await using (var roleCmd = new MySqlCommand(insRoleSql, connection, transaction))
+                    {
+                        roleCmd.Parameters.AddWithValue("@AccountId", accId);
+                        await roleCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+                }
+            }
+
             await transaction.CommitAsync(cancellationToken);
             return residentId;
         }
@@ -406,6 +499,22 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    public async Task<bool> UpdateContractFileAsync(string apartmentId, string contractFileUrl, CancellationToken cancellationToken)
+    {
+        const string sql = """
+            UPDATE ApartmentHistories
+            SET ContractFileUrl = @ContractFileUrl
+            WHERE ApartmentId = @ApartmentId AND IsCurrent = 1;
+            """;
+        await using var connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var cmd = new MySqlCommand(sql, connection);
+        cmd.Parameters.AddWithValue("@ApartmentId", apartmentId);
+        cmd.Parameters.AddWithValue("@ContractFileUrl", contractFileUrl.Trim());
+        var rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        return rows > 0;
     }
 
     public async Task<ResidentProfileDataDto?> GetFullProfileAsync(string residentId, CancellationToken cancellationToken)
@@ -459,7 +568,7 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
 
         if (profile == null) return null;
 
-        // 1. Contract Info
+        // 1. Contract Info (hỗ trợ 1 cư dân sở hữu/thuê nhiều căn hộ)
         const string contractSql = """
             SELECT
                 ah.Id AS HistoryId,
@@ -480,16 +589,16 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
             JOIN Floors f ON f.Id = a.FloorId
             JOIN Buildings b ON b.Id = f.BuildingId
             WHERE ah.ResidentId = @ResidentId AND ah.IsCurrent = 1
-            LIMIT 1;
+            ORDER BY ah.StartDate ASC;
             """;
 
         await using (var cmd = new MySqlCommand(contractSql, connection))
         {
             cmd.Parameters.AddWithValue("@ResidentId", residentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-            if (await reader.ReadAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
             {
-                profile.ContractInfo = new ApartmentContractInfoDto
+                profile.Contracts.Add(new ApartmentContractInfoDto
                 {
                     HistoryId = reader.GetString("HistoryId"),
                     ApartmentId = reader.GetString("ApartmentId"),
@@ -504,8 +613,9 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
                     EndDate = GetNullableString(reader, "EndDate"),
                     ContractFileUrl = GetNullableString(reader, "ContractFileUrl"),
                     IsCurrent = reader.GetBoolean("IsCurrent")
-                };
+                });
             }
+            profile.ContractInfo = profile.Contracts.FirstOrDefault();
         }
 
         // 2. Documents

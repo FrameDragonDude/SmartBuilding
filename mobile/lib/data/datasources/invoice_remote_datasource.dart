@@ -8,6 +8,7 @@ abstract class IInvoiceRemoteDataSource {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   });
 
   Future<ResidentInvoiceDetailModel> getResidentInvoiceDetail(String invoiceId);
@@ -30,12 +31,14 @@ class InvoiceRemoteDataSourceImpl implements IInvoiceRemoteDataSource {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   }) async {
     try {
       final response = await apiClient.dio.get(
         ApiUrls.residentInvoices,
         queryParameters: {
           'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
           if (status != null && status.isNotEmpty) 'status': status,
           if (year != null) 'year': year,
         },
@@ -74,7 +77,8 @@ class InvoiceRemoteDataSourceImpl implements IInvoiceRemoteDataSource {
       );
       return response.statusCode == 200;
     } on DioException catch (e) {
-      final msg = e.response?.data?['message'] ?? 'Thanh toán thất bại!';
+      final data = e.response?.data;
+      final msg = data is Map ? (data['message']?.toString() ?? 'Thanh toán thất bại!') : 'Thanh toán thất bại (${e.response?.statusCode ?? 'lỗi kết nối'})!';
       throw Exception(msg);
     } catch (e) {
       throw Exception('Lỗi thanh toán hóa đơn: $e');

@@ -9,7 +9,7 @@ class HomeRepository implements IHomeRepository {
       : remoteDataSource = remoteDataSource ?? HomeRemoteDataSourceImpl();
 
   @override
-  Future<HomeDataModel> getHomeData({String residentId = 'Res1'}) {
-    return remoteDataSource.getHomeData(residentId: residentId);
+  Future<HomeDataModel> getHomeData({String residentId = 'Res1', String? apartmentId}) {
+    return remoteDataSource.getHomeData(residentId: residentId, apartmentId: apartmentId);
   }
 }

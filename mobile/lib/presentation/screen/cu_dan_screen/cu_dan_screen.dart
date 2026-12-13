@@ -12,18 +12,202 @@ import 'widgets/legal_documents_section.dart';
 import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
 
-class CuDanScreen extends StatelessWidget {
+class CuDanScreen extends StatefulWidget {
   final String? residentId;
+  final int selectedApartmentIndex;
 
-  const CuDanScreen({super.key, this.residentId});
+  const CuDanScreen({
+    super.key,
+    this.residentId,
+    this.selectedApartmentIndex = 0,
+  });
+
+  @override
+  State<CuDanScreen> createState() => _CuDanScreenState();
+}
+
+class _CuDanScreenState extends State<CuDanScreen> {
+  int _selectedContractIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedContractIndex = widget.selectedApartmentIndex;
+  }
+
+  @override
+  void didUpdateWidget(covariant CuDanScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedApartmentIndex != widget.selectedApartmentIndex) {
+      _selectedContractIndex = widget.selectedApartmentIndex;
+    }
+  }
+
+  void _showRegisterVehicleDialog(
+      BuildContext context, String currentResidentId) {
+    final formKey = GlobalKey<FormState>();
+    String vehicleType = 'Motorcycle';
+    final brandController = TextEditingController();
+    final plateController = TextEditingController();
+    final rfidController = TextEditingController(
+        text:
+            'RFID-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (bottomSheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Container(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Đăng ký phương tiện mới',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        value: vehicleType,
+                        decoration: InputDecoration(
+                          labelText: 'Loại phương tiện',
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'Motorcycle', child: Text('Xe máy')),
+                          DropdownMenuItem(value: 'Car', child: Text('Ô tô')),
+                          DropdownMenuItem(
+                              value: 'Bicycle',
+                              child: Text('Xe đạp / Xe điện')),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) {
+                            setModalState(() => vehicleType = val);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: brandController,
+                        decoration: InputDecoration(
+                          labelText: 'Hãng xe / Mẫu xe (tùy chọn)',
+                          hintText: 'VD: Honda SH, VinFast VF8',
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: plateController,
+                        decoration: InputDecoration(
+                          labelText: 'Biển số xe *',
+                          hintText: 'VD: 59E1-888.88',
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        validator: (value) =>
+                            (value == null || value.trim().isEmpty)
+                                ? 'Vui lòng nhập biển số xe'
+                                : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: rfidController,
+                        decoration: InputDecoration(
+                          labelText: 'Mã thẻ RFID *',
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        validator: (value) =>
+                            (value == null || value.trim().isEmpty)
+                                ? 'Vui lòng nhập mã RFID'
+                                : null,
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.secondary,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () {
+                            if (formKey.currentState?.validate() ?? false) {
+                              Navigator.pop(context);
+                              context.read<CuDanCubit>().registerVehicle(
+                                    residentId: currentResidentId,
+                                    vehicleType: vehicleType,
+                                    licensePlate: plateController.text.trim(),
+                                    rfidCardCode: rfidController.text.trim(),
+                                    brand:
+                                        brandController.text.trim().isNotEmpty
+                                            ? brandController.text.trim()
+                                            : null,
+                                  );
+                            }
+                          },
+                          child: const Text(
+                            'Gửi đăng ký',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
   void _confirmLogout(BuildContext parentContext) {
     showDialog(
       context: parentContext,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Xác nhận đăng xuất', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: const Text('Bạn có chắc chắn muốn đăng xuất khỏi tài khoản cư dân?'),
+        title: const Text('Xác nhận đăng xuất',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text(
+            'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản cư dân?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -41,7 +225,8 @@ class CuDanScreen extends StatelessWidget {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             child: const Text('Đăng xuất'),
           ),
@@ -50,7 +235,8 @@ class CuDanScreen extends StatelessWidget {
     );
   }
 
-  void _showEditProfileModal(BuildContext parentContext, ResidentProfileInfoModel info) {
+  void _showEditProfileModal(
+      BuildContext parentContext, ResidentProfileInfoModel info) {
     final nameController = TextEditingController(text: info.fullName);
     final phoneController = TextEditingController(text: info.phoneNumber);
     final emailController = TextEditingController(text: info.email ?? '');
@@ -97,39 +283,51 @@ class CuDanScreen extends StatelessWidget {
                 const SizedBox(height: 12),
 
                 // Full Name
-                const Text('Họ và tên:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const Text('Họ và tên:',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 6),
                 TextField(
                   controller: nameController,
                   decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 14),
 
                 // Phone Number
-                const Text('Số điện thoại:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const Text('Số điện thoại:',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 6),
                 TextField(
                   controller: phoneController,
                   keyboardType: TextInputType.phone,
                   decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 14),
 
                 // Email
-                const Text('Hộp thư điện tử (Email):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const Text('Hộp thư điện tử (Email):',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 6),
                 TextField(
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -147,7 +345,9 @@ class CuDanScreen extends StatelessWidget {
                     Navigator.pop(bottomSheetContext);
 
                     await cubit.updateProfile(
-                      residentId: info.id.isNotEmpty ? info.id : (residentId ?? 'Res1'),
+                      residentId: info.id.isNotEmpty
+                          ? info.id
+                          : (widget.residentId ?? 'Res1'),
                       fullName: nameController.text.trim(),
                       phoneNumber: phoneController.text.trim(),
                       email: emailController.text.trim(),
@@ -156,19 +356,22 @@ class CuDanScreen extends StatelessWidget {
                     if (parentContext.mounted) {
                       ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
-                          content: Text('Cập nhật thông tin cá nhân thành công!'),
+                          content:
+                              Text('Cập nhật thông tin cá nhân thành công!'),
                           backgroundColor: AppColors.tertiary,
                         ),
                       );
                     }
                   },
                   icon: const Icon(Icons.save_rounded, size: 18),
-                  label: const Text('LƯU CẬP NHẬT HỒ SƠ', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('LƯU CẬP NHẬT HỒ SƠ',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.secondary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ],
@@ -181,8 +384,10 @@ class CuDanScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentResId = widget.residentId ?? 'Res1';
     return BlocProvider(
-      create: (context) => CuDanCubit()..fetchResidentProfile(residentId: residentId ?? 'Res1'),
+      create: (context) =>
+          CuDanCubit()..fetchResidentProfile(residentId: currentResId),
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: BlocBuilder<CuDanCubit, CuDanState>(
@@ -196,7 +401,8 @@ class CuDanScreen extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                      const Icon(Icons.error_outline,
+                          color: Colors.red, size: 48),
                       const SizedBox(height: 12),
                       Text(
                         'Lỗi tải hồ sơ cư dân: ${state.message}',
@@ -206,7 +412,9 @@ class CuDanScreen extends StatelessWidget {
                       const SizedBox(height: 16),
                       ElevatedButton(
                         onPressed: () {
-                          context.read<CuDanCubit>().fetchResidentProfile(residentId: residentId ?? 'Res1');
+                          context
+                              .read<CuDanCubit>()
+                              .fetchResidentProfile(residentId: currentResId);
                         },
                         child: const Text('Thử lại'),
                       ),
@@ -217,37 +425,104 @@ class CuDanScreen extends StatelessWidget {
             } else if (state is CuDanLoaded) {
               final profile = state.profile;
               final info = profile.residentInfo;
-              final contract = profile.contractInfo;
               final account = profile.accountInfo;
+              final contracts = profile.contracts.isNotEmpty
+                  ? profile.contracts
+                  : profile.contractInfo != null
+                      ? [profile.contractInfo!]
+                      : <ApartmentContractInfoModel>[];
+              final safeIndex = contracts.isNotEmpty &&
+                      _selectedContractIndex >= 0 &&
+                      _selectedContractIndex < contracts.length
+                  ? _selectedContractIndex
+                  : 0;
+              final contract = contracts.isNotEmpty
+                  ? contracts[safeIndex]
+                  : profile.contractInfo;
 
               return RefreshIndicator(
                 onRefresh: () async {
-                  await context.read<CuDanCubit>().fetchResidentProfile(residentId: residentId ?? 'Res1');
+                  await context
+                      .read<CuDanCubit>()
+                      .fetchResidentProfile(residentId: currentResId);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
-                      // Section 1: Resident Personal Profile Card with Edit Button
+                      if (contracts.length > 1) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Căn hộ đang sở hữu (${contracts.length} căn)',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children:
+                                    List.generate(contracts.length, (idx) {
+                                  final apartmentContract = contracts[idx];
+                                  return ChoiceChip(
+                                    label: Text(
+                                      '${apartmentContract.apartmentNumber} (${apartmentContract.buildingName})',
+                                    ),
+                                    selected: idx == safeIndex,
+                                    onSelected: (_) {
+                                      setState(
+                                          () => _selectedContractIndex = idx);
+                                    },
+                                  );
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // Resident profile and apartment members
                       ResidentProfileCard(
-                        name: info.fullName.isNotEmpty ? info.fullName : 'Vũ Quốc Khánh',
-                        roleText: account?.roleName ?? 'Cư dân chính thức (Resident)',
-                        residentId: info.id.isNotEmpty ? info.id : (residentId ?? 'Res7'),
+                        name: info.fullName.isNotEmpty
+                            ? info.fullName
+                            : 'Vũ Quốc Khánh',
+                        roleText:
+                            account?.roleName ?? 'Cư dân chính thức (Resident)',
+                        residentId: info.id.isNotEmpty
+                            ? info.id
+                            : (widget.residentId ?? 'Res7'),
                         apartmentInfo: contract != null
                             ? '${contract.apartmentNumber} • ${contract.area.toInt()}m²'
                             : 'RB-0302 • 95m²',
                         apartmentSubtext: contract != null
                             ? '${contract.floorDescription} • ${contract.buildingName}'
                             : 'Tầng 3 • Ruby Suites',
-                        identityNumber: info.identityCardNumber.isNotEmpty ? info.identityCardNumber : '079080004455',
+                        identityNumber: info.identityCardNumber.isNotEmpty
+                            ? info.identityCardNumber
+                            : '079080004455',
                         identitySubtext: '${info.gender} • ${info.dateOfBirth}',
                         phoneNumber: info.phoneNumber,
                         email: (info.email != null && info.email!.isNotEmpty)
                             ? info.email!
                             : (account?.email ?? 'khanh.vu@techcorp.vn'),
                         username: account?.username ?? 'khanhvu',
-                        avatarUrl: (info.avatarUrl != null && info.avatarUrl!.isNotEmpty)
+                        avatarUrl: (info.avatarUrl != null &&
+                                info.avatarUrl!.isNotEmpty)
                             ? info.avatarUrl!
                             : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
                         onEditPressed: () {
@@ -256,37 +531,51 @@ class CuDanScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
 
-                      // Section 2: Apartment Members Section (Thành viên cùng căn hộ)
-                      ApartmentMembersSection(members: profile.apartmentMembers),
+                      ApartmentMembersSection(
+                          members: profile.apartmentMembers),
                       const SizedBox(height: 16),
 
-                      // Section 3: Residence Contract Card
+                      // Selected apartment contract
                       ResidenceContractCard(
-                        tenantRole: contract?.contractType ?? 'Cư dân chính thức (Owner)',
-                        contractCode: contract?.historyId ?? 'HD-RB-0302-2024',
-                        statusText: contract?.isCurrent == true ? 'Đang hiệu lực (IsCurrent)' : 'Hết hiệu lực',
+                        tenantRole: contract?.contractType ??
+                            'Cư dân chính thức (Owner)',
+                        contractCode: contract?.historyId ??
+                            'HD-${contract?.apartmentNumber ?? 'RB-0302'}-2024',
+                        statusText: contract?.isCurrent == true
+                            ? 'Đang hiệu lực (IsCurrent)'
+                            : 'Hết hiệu lực',
                         startDate: contract?.startDate ?? '01/01/2024',
-                        durationText: '36 tháng',
-                        endDate: contract?.endDate ?? '01/01/2027',
+                        durationText: contract?.contractType == 'Owner'
+                            ? 'Cam kết chống đầu cơ'
+                            : 'Hợp đồng dài hạn',
+                        endDate: contract?.endDate ?? 'Đang duy trì',
                         fileName: contract?.contractFileUrl != null
-                            ? contract!.contractFileUrl!.split('/').last
-                            : 'Hợp đồng cư trú (RB0302.pdf)',
+                            ? (contract!.contractFileUrl!
+                                    .startsWith('ANTI_SPECULATION:')
+                                ? (contract.contractFileUrl!.split('|').length >
+                                        1
+                                    ? contract.contractFileUrl!.split('|')[1]
+                                    : 'Phụ lục cam kết chống đầu cơ')
+                                : contract.contractFileUrl!.split('/').last)
+                            : 'Hợp đồng cư trú (${contract?.apartmentNumber ?? 'RB0302'}.pdf)',
                       ),
                       const SizedBox(height: 16),
 
-                      // Section 4: Legal Documents Section
                       LegalDocumentsSection(documents: profile.documents),
                       const SizedBox(height: 16),
 
-                      // Section 5: Vehicles & Parking Section
-                      VehiclesParkingSection(vehicles: profile.vehicles),
+                      // Resident vehicles and registration action
+                      VehiclesParkingSection(
+                        vehicles: profile.vehicles,
+                        onRegisterNewVehicle: () =>
+                            _showRegisterVehicleDialog(context, currentResId),
+                      ),
                       const SizedBox(height: 16),
 
-                      // Section 6: Security & Database Authorization Info
                       const SecurityAuthorizationCard(),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
 
-                      // Section 7: Red Logout Button
+                      // Keep the resident account logout action alongside profile features.
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(

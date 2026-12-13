@@ -27,10 +27,12 @@ class InvoiceItemData {
 
 class InvoiceLineItemsCard extends StatelessWidget {
   final List<InvoiceItemData>? items;
+  final Function(InvoiceItemData item)? onMeterImageTap;
 
   const InvoiceLineItemsCard({
     super.key,
     this.items,
+    this.onMeterImageTap,
   });
 
   List<InvoiceItemData> get _defaultItems => const [
@@ -208,13 +210,15 @@ class InvoiceLineItemsCard extends StatelessWidget {
             if (item.meterImageAction != null) ...[
               const SizedBox(height: 4),
               GestureDetector(
-                onTap: item.onTap,
+                onTap: item.onTap ?? () => onMeterImageTap?.call(item),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
                     color: item.iconBgColor,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: item.iconColor.withValues(alpha: 0.3)),
+                    border: Border.all(
+                        color: item.iconColor.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -242,7 +246,8 @@ class InvoiceLineItemsCard extends StatelessWidget {
         ),
         if (item.onTap != null) ...[
           const SizedBox(width: 4),
-          const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textMuted),
+          const Icon(Icons.chevron_right_rounded,
+              size: 18, color: AppColors.textMuted),
         ],
       ],
     );
@@ -267,4 +272,3 @@ class InvoiceLineItemsCard extends StatelessWidget {
     );
   }
 }
-

@@ -491,6 +491,7 @@ class _ThanhToanScreenState extends State<ThanhToanScreen> {
             const SizedBox(height: 20),
           ],
         ),
+      ),
       );
     }
 }

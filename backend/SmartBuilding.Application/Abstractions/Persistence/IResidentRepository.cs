@@ -11,7 +11,8 @@ public interface IResidentRepository
         string? status,
         string? contractType,
         string? buildingId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? debtStatus = null);
 
     Task<ResidentDetail?> GetDetailAsync(string apartmentId, CancellationToken cancellationToken);
 
@@ -20,6 +21,8 @@ public interface IResidentRepository
     Task<IReadOnlyList<ApartmentOption>> GetApartmentsAsync(string? buildingId, CancellationToken cancellationToken);
 
     Task<string> CreateResidentAsync(CreateResidentRequest request, CancellationToken cancellationToken);
+
+    Task<bool> UpdateContractFileAsync(string apartmentId, string contractFileUrl, CancellationToken cancellationToken);
 
     Task<ResidentProfileDataDto?> GetFullProfileAsync(string residentId, CancellationToken cancellationToken);
 

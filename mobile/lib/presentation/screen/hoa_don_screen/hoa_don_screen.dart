@@ -14,14 +14,15 @@ import 'thanh_toan_screen.dart';
 
 class HoaDonScreen extends StatelessWidget {
   final String? residentId;
+  final String? apartmentId;
 
-  const HoaDonScreen({super.key, this.residentId});
+  const HoaDonScreen({super.key, this.residentId, this.apartmentId});
 
   String _formatCurrency(double amount) {
     return amount.toStringAsFixed(0).replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]}.',
-    );
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (Match m) => '${m[1]}.',
+        );
   }
 
   IconData _getItemIcon(String itemType) {
@@ -106,7 +107,11 @@ class HoaDonScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => InvoiceCubit()..fetchInvoices(residentId: residentId ?? 'Res1'),
+      create: (context) => InvoiceCubit()
+        ..fetchInvoices(
+          residentId: residentId ?? 'Res1',
+          apartmentId: apartmentId,
+        ),
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: BlocConsumer<InvoiceCubit, InvoiceState>(
@@ -130,23 +135,52 @@ class HoaDonScreen extends StatelessWidget {
           builder: (context, state) {
             if (state is InvoiceLoading) {
               return const Center(child: CircularProgressIndicator());
+            } else if (state is InvoiceError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: Colors.redAccent, size: 48),
+                      const SizedBox(height: 12),
+                      Text(state.message, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () =>
+                            context.read<InvoiceCubit>().fetchInvoices(
+                                  residentId: residentId ?? 'Res1',
+                                  apartmentId: apartmentId,
+                                ),
+                        child: const Text('Thử lại'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
             } else if (state is InvoiceLoaded) {
               final detail = state.selectedDetail;
               final summary = state.summary;
 
-              final readings = detail != null ? _getReadings(detail) : <UtilityReadingModel>[];
+              final readings = detail != null
+                  ? _getReadings(detail)
+                  : <UtilityReadingModel>[];
 
               // Format line items for UI
               final lineItems = detail != null
                   ? detail.lineItems.map((item) {
-                      final isElec = item.itemType.toLowerCase() == 'electricity';
+                      final isElec =
+                          item.itemType.toLowerCase() == 'electricity';
                       final isWater = item.itemType.toLowerCase() == 'water';
                       final isUtility = isElec || isWater;
 
                       UtilityReadingModel? matchingReading;
                       if (isUtility && readings.isNotEmpty) {
                         matchingReading = readings.firstWhere(
-                          (r) => r.meterType.toLowerCase() == item.itemType.toLowerCase(),
+                          (r) =>
+                              r.meterType.toLowerCase() ==
+                              item.itemType.toLowerCase(),
                           orElse: () => isElec ? readings.first : readings.last,
                         );
                       }
@@ -189,7 +223,10 @@ class HoaDonScreen extends StatelessWidget {
 
               return RefreshIndicator(
                 onRefresh: () async {
-                  await context.read<InvoiceCubit>().fetchInvoices(residentId: residentId ?? 'Res1');
+                  await context.read<InvoiceCubit>().fetchInvoices(
+                        residentId: residentId ?? 'Res1',
+                        apartmentId: apartmentId,
+                      );
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -212,11 +249,14 @@ class HoaDonScreen extends StatelessWidget {
                         },
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
                           decoration: BoxDecoration(
                             color: AppColors.lightBlueContainer,
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
+                            border: Border.all(
+                                color:
+                                    AppColors.secondary.withValues(alpha: 0.3)),
                           ),
                           child: Row(
                             children: [
@@ -226,7 +266,8 @@ class HoaDonScreen extends StatelessWidget {
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(Icons.policy_outlined, color: AppColors.secondary, size: 20),
+                                child: const Icon(Icons.policy_outlined,
+                                    color: AppColors.secondary, size: 20),
                               ),
                               const SizedBox(width: 12),
                               const Expanded(
@@ -252,7 +293,8 @@ class HoaDonScreen extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right_rounded, color: AppColors.secondary, size: 20),
+                              const Icon(Icons.chevron_right_rounded,
+                                  color: AppColors.secondary, size: 20),
                             ],
                           ),
                         ),
@@ -260,7 +302,8 @@ class HoaDonScreen extends StatelessWidget {
                       const SizedBox(height: 16),
 
                       // If multiple invoices exist, allow selecting invoice month
-                      if (summary.invoices.length > 1 && state.activeTab != 2) ...[
+                      if (summary.invoices.length > 1 &&
+                          state.activeTab != 2) ...[
                         SizedBox(
                           height: 38,
                           child: ListView.builder(
@@ -268,21 +311,29 @@ class HoaDonScreen extends StatelessWidget {
                             itemCount: summary.invoices.length,
                             itemBuilder: (context, idx) {
                               final inv = summary.invoices[idx];
-                              final isSelected = detail != null && inv.id == detail.id;
+                              final isSelected =
+                                  detail != null && inv.id == detail.id;
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8.0),
                                 child: ChoiceChip(
-                                  label: Text("T${inv.billingMonth.toString().padLeft(2, '0')}/${inv.billingYear}"),
+                                  label: Text(
+                                      "T${inv.billingMonth.toString().padLeft(2, '0')}/${inv.billingYear}"),
                                   selected: isSelected,
                                   selectedColor: AppColors.secondary,
                                   labelStyle: TextStyle(
-                                    color: isSelected ? Colors.white : AppColors.textPrimary,
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : AppColors.textPrimary,
+                                    fontWeight: isSelected
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
                                     fontSize: 12,
                                   ),
                                   onSelected: (selected) {
                                     if (selected) {
-                                      context.read<InvoiceCubit>().selectInvoiceDetail(inv.id);
+                                      context
+                                          .read<InvoiceCubit>()
+                                          .selectInvoiceDetail(inv.id);
                                     }
                                   },
                                 ),
@@ -298,9 +349,11 @@ class HoaDonScreen extends StatelessWidget {
                         if (detail != null) ...[
                           // Tab 0: Hóa đơn tháng
                           InvoiceHeaderCard(
-                            billingPeriod: 'Kỳ ${detail.billingMonth.toString().padLeft(2, '0')}/${detail.billingYear}',
+                            billingPeriod:
+                                'Kỳ ${detail.billingMonth.toString().padLeft(2, '0')}/${detail.billingYear}',
                             invoiceCode: detail.invoiceCode,
-                            totalAmountText: _formatCurrency(detail.totalAmount),
+                            totalAmountText:
+                                _formatCurrency(detail.totalAmount),
                             statusText: statusLabel,
                             dueDateText: detail.dueDate,
                             gracePeriodText: detail.gracePeriodUntil ?? 'N/A',
@@ -338,13 +391,16 @@ class HoaDonScreen extends StatelessWidget {
                             alignment: Alignment.center,
                             child: Column(
                               children: [
-                                Icon(Icons.receipt_long_outlined, size: 48, color: Colors.grey.shade400),
+                                Icon(Icons.receipt_long_outlined,
+                                    size: 48, color: Colors.grey.shade400),
                                 const SizedBox(height: 12),
                                 Text(
                                   state.selectedYear == 0
                                       ? 'Chưa có hóa đơn nào cho căn hộ này'
                                       : 'Chưa có hóa đơn nào trong năm ${state.selectedYear}',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                                  style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 14),
                                 ),
                               ],
                             ),
@@ -360,13 +416,16 @@ class HoaDonScreen extends StatelessWidget {
                             alignment: Alignment.center,
                             child: Column(
                               children: [
-                                Icon(Icons.speed_rounded, size: 48, color: Colors.grey.shade400),
+                                Icon(Icons.speed_rounded,
+                                    size: 48, color: Colors.grey.shade400),
                                 const SizedBox(height: 12),
                                 Text(
                                   state.selectedYear == 0
                                       ? 'Không có chỉ số điện nước'
                                       : 'Chưa có dữ liệu chỉ số điện nước trong năm ${state.selectedYear}',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                                  style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 14),
                                 ),
                               ],
                             ),
@@ -447,7 +506,8 @@ class HoaDonScreen extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
@@ -473,26 +533,37 @@ class HoaDonScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.electricOrange.withValues(alpha: 0.4)),
+                        border: Border.all(
+                            color: AppColors.electricOrange
+                                .withValues(alpha: 0.4)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Row(
                             children: [
-                              Icon(Icons.bolt_rounded, color: AppColors.electricOrange, size: 16),
+                              Icon(Icons.bolt_rounded,
+                                  color: AppColors.electricOrange, size: 16),
                               SizedBox(width: 4),
-                              Text('Điện sinh hoạt', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                              Text('Điện sinh hoạt',
+                                  style: TextStyle(
+                                      color: Colors.white70, fontSize: 11)),
                             ],
                           ),
                           const SizedBox(height: 6),
                           Text(
                             '${elecReading.consumption.toStringAsFixed(0)} kWh',
-                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold),
                           ),
                           Text(
                             '${_formatCurrency(elecReading.calculatedAmount)} đ',
-                            style: const TextStyle(color: AppColors.electricOrange, fontSize: 12, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                color: AppColors.electricOrange,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -506,26 +577,36 @@ class HoaDonScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.waterCyan.withValues(alpha: 0.4)),
+                        border: Border.all(
+                            color: AppColors.waterCyan.withValues(alpha: 0.4)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Row(
                             children: [
-                              Icon(Icons.water_drop_outlined, color: AppColors.waterCyan, size: 16),
+                              Icon(Icons.water_drop_outlined,
+                                  color: AppColors.waterCyan, size: 16),
                               SizedBox(width: 4),
-                              Text('Nước sinh hoạt', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                              Text('Nước sinh hoạt',
+                                  style: TextStyle(
+                                      color: Colors.white70, fontSize: 11)),
                             ],
                           ),
                           const SizedBox(height: 6),
                           Text(
                             '${waterReading.consumption.toStringAsFixed(0)} m³',
-                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold),
                           ),
                           Text(
                             '${_formatCurrency(waterReading.calculatedAmount)} đ',
-                            style: const TextStyle(color: AppColors.waterCyan, fontSize: 12, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                color: AppColors.waterCyan,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -538,6 +619,29 @@ class HoaDonScreen extends StatelessWidget {
         ),
         const SizedBox(height: 20),
 
+        _buildUtilityMeterCard(
+          context,
+          detail,
+          reading: elecReading,
+          title: 'Đồng hồ Điện Sinh Hoạt',
+          unit: 'kWh',
+          icon: Icons.bolt_rounded,
+          iconColor: AppColors.electricOrange,
+          iconBgColor: AppColors.electricOrangeBg,
+        ),
+        const SizedBox(height: 12),
+        _buildUtilityMeterCard(
+          context,
+          detail,
+          reading: waterReading,
+          title: 'Đồng hồ Nước Sinh Hoạt',
+          unit: 'm³',
+          icon: Icons.water_drop_outlined,
+          iconColor: AppColors.waterCyan,
+          iconBgColor: AppColors.waterCyanBg,
+        ),
+        const SizedBox(height: 20),
+
         // Section Title: Điện sinh hoạt
         Row(
           children: [
@@ -547,7 +651,8 @@ class HoaDonScreen extends StatelessWidget {
                 color: AppColors.electricOrangeBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.bolt_rounded, color: AppColors.electricOrange, size: 18),
+              child: const Icon(Icons.bolt_rounded,
+                  color: AppColors.electricOrange, size: 18),
             ),
             const SizedBox(width: 8),
             const Text(
@@ -578,7 +683,8 @@ class HoaDonScreen extends StatelessWidget {
                 color: AppColors.waterCyanBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.water_drop_outlined, color: AppColors.waterCyan, size: 18),
+              child: const Icon(Icons.water_drop_outlined,
+                  color: AppColors.waterCyan, size: 18),
             ),
             const SizedBox(width: 8),
             const Text(
@@ -596,6 +702,129 @@ class HoaDonScreen extends StatelessWidget {
           reading: waterReading,
           billingMonth: detail.billingMonth,
           billingYear: detail.billingYear,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUtilityMeterCard(
+    BuildContext context,
+    ResidentInvoiceDetailModel detail, {
+    required UtilityReadingModel reading,
+    required String title,
+    required String unit,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: iconBgColor,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: iconColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Mã công tơ: ${reading.meterSerialNumber}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '${_formatCurrency(reading.calculatedAmount)} đ',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: AppColors.secondary,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _buildMeterMetric('Số cũ',
+                  '${reading.previousReading.toStringAsFixed(0)} $unit'),
+              const Icon(Icons.arrow_forward_rounded,
+                  size: 16, color: Colors.grey),
+              _buildMeterMetric('Số mới',
+                  '${reading.currentReading.toStringAsFixed(0)} $unit'),
+              const Icon(Icons.equalizer_rounded,
+                  size: 16, color: AppColors.secondary),
+              _buildMeterMetric(
+                'Tiêu thụ',
+                '${reading.consumption.toStringAsFixed(0)} $unit',
+                highlighted: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => showUtilityReadingModal(
+                context,
+                reading,
+                billingMonth: detail.billingMonth,
+                billingYear: detail.billingYear,
+              ),
+              icon: const Icon(Icons.photo_camera_back_outlined, size: 16),
+              label: const Text('Xem ảnh công tơ thực tế tại hộp kỹ thuật'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.secondary,
+                side: const BorderSide(color: AppColors.cardBorder),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMeterMetric(String label, String value,
+      {bool highlighted = false}) {
+    return Column(
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: highlighted ? AppColors.secondary : AppColors.textPrimary,
+          ),
         ),
       ],
     );
@@ -640,7 +869,8 @@ class HoaDonScreen extends StatelessWidget {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.history_rounded, color: AppColors.secondary, size: 20),
+                      Icon(Icons.history_rounded,
+                          color: AppColors.secondary, size: 20),
                       SizedBox(width: 8),
                       Text(
                         'Lịch sử Giao dịch & Hóa đơn',
@@ -655,16 +885,21 @@ class HoaDonScreen extends StatelessWidget {
 
                   // Search / Select Year Dropdown
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     decoration: BoxDecoration(
                       color: AppColors.lightBlueContainer,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.secondary.withValues(alpha: 0.2)),
+                      border: Border.all(
+                          color: AppColors.secondary.withValues(alpha: 0.2)),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<int>(
-                        value: availableYears.contains(selectedYear) ? selectedYear : 2026,
-                        icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.secondary),
+                        value: availableYears.contains(selectedYear)
+                            ? selectedYear
+                            : 2026,
+                        icon: const Icon(Icons.arrow_drop_down_rounded,
+                            color: AppColors.secondary),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -699,7 +934,8 @@ class HoaDonScreen extends StatelessWidget {
                       children: [
                         const Text(
                           'Tổng tiền đã thanh toán',
-                          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textSecondary),
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -722,7 +958,8 @@ class HoaDonScreen extends StatelessWidget {
                         children: [
                           const Text(
                             'Tổng cước còn nợ',
-                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                            style: TextStyle(
+                                fontSize: 11, color: AppColors.textSecondary),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -730,7 +967,9 @@ class HoaDonScreen extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
-                              color: summary.totalUnpaidAmount > 0 ? AppColors.warningRed : AppColors.textPrimary,
+                              color: summary.totalUnpaidAmount > 0
+                                  ? AppColors.warningRed
+                                  : AppColors.textPrimary,
                             ),
                           ),
                         ],
@@ -744,6 +983,82 @@ class HoaDonScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        if (currentDetail != null) ...[
+          const Text(
+            'Lịch sử thanh toán kỳ đang chọn',
+            style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
+          ),
+          const SizedBox(height: 10),
+          if (currentDetail.payments.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.cardBackground,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: const Text(
+                'Chưa có giao dịch thanh toán nào được ghi nhận cho kỳ này',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: currentDetail.payments.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final payment = currentDetail.payments[index];
+                return Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBackground,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle_rounded,
+                          color: AppColors.secondary, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              payment.transactionCode,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${payment.paymentMethod} • ${payment.paymentDate}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '+${_formatCurrency(payment.amount)} đ',
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          const SizedBox(height: 20),
+        ],
+
         // 2. Invoices List Grouped by Month
         if (invoices.isEmpty)
           Container(
@@ -751,13 +1066,15 @@ class HoaDonScreen extends StatelessWidget {
             alignment: Alignment.center,
             child: Column(
               children: [
-                Icon(Icons.search_off_rounded, size: 48, color: Colors.grey.shade400),
+                Icon(Icons.search_off_rounded,
+                    size: 48, color: Colors.grey.shade400),
                 const SizedBox(height: 12),
                 Text(
                   selectedYear == 0
                       ? 'Không tìm thấy hóa đơn giao dịch nào'
                       : 'Không có giao dịch hóa đơn trong năm $selectedYear',
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                  style: const TextStyle(
+                      color: AppColors.textSecondary, fontSize: 14),
                 ),
               ],
             ),
@@ -853,7 +1170,8 @@ class HoaDonScreen extends StatelessWidget {
 
                         // Status Badge
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
                             color: statusBgColor,
                             borderRadius: BorderRadius.circular(12),
@@ -921,9 +1239,11 @@ class HoaDonScreen extends StatelessWidget {
                       child: OutlinedButton.icon(
                         onPressed: () async {
                           await cubit.selectInvoiceDetail(inv.id);
-                          cubit.changeTab(0); // Switch to "Hóa đơn tháng" tab to view full details
+                          cubit.changeTab(
+                              0); // Switch to "Hóa đơn tháng" tab to view full details
                         },
-                        icon: const Icon(Icons.remove_red_eye_outlined, size: 16, color: AppColors.secondary),
+                        icon: const Icon(Icons.remove_red_eye_outlined,
+                            size: 16, color: AppColors.secondary),
                         label: const Text(
                           'Xem chi tiết hóa đơn kỳ này',
                           style: TextStyle(

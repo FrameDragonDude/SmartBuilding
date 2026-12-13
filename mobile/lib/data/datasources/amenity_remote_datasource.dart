@@ -6,12 +6,13 @@ import '../url/api_urls.dart';
 
 abstract class IAmenityRemoteDataSource {
   Future<List<AmenityModel>> getAmenities();
-  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1'});
+  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1', String? apartmentId});
   Future<AmenityBookingDetailModel> getBookingDetail(String bookingId);
   Future<AmenityBookingDetailModel> getLatestBookingDetail({String residentId = 'Res1'});
   Future<String> bookAmenity({
     required String amenityId,
     required String residentId,
+    String? apartmentId,
     required DateTime startTime,
     required DateTime endTime,
     int numberOfGuests = 1,
@@ -36,11 +37,14 @@ class AmenityRemoteDataSourceImpl implements IAmenityRemoteDataSource {
   }
 
   @override
-  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1'}) async {
+  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1', String? apartmentId}) async {
     try {
       final response = await apiClient.dio.get(
         ApiUrls.myBookings,
-        queryParameters: {'residentId': residentId},
+        queryParameters: {
+          'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
+        },
       );
       final List data = response.data;
       return data.map((json) => AmenityBookingModel.fromJson(json)).toList();
@@ -76,6 +80,7 @@ class AmenityRemoteDataSourceImpl implements IAmenityRemoteDataSource {
   Future<String> bookAmenity({
     required String amenityId,
     required String residentId,
+    String? apartmentId,
     required DateTime startTime,
     required DateTime endTime,
     int numberOfGuests = 1,
@@ -86,6 +91,7 @@ class AmenityRemoteDataSourceImpl implements IAmenityRemoteDataSource {
         data: {
           'amenityId': amenityId,
           'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
           'startTime': startTime.toIso8601String(),
           'endTime': endTime.toIso8601String(),
           'numberOfGuests': numberOfGuests,

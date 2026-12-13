@@ -13,11 +13,13 @@ class InvoiceRepository implements IInvoiceRepository {
     String residentId = 'Res1',
     String? status,
     int? year,
+    String? apartmentId,
   }) {
     return remoteDataSource.getResidentInvoices(
       residentId: residentId,
       status: status,
       year: year,
+      apartmentId: apartmentId,
     );
   }
 

@@ -5,6 +5,7 @@ abstract class IInvoiceRepository {
     String residentId ,
     String? status,
     int? year,
+    String? apartmentId,
   });
 
   Future<ResidentInvoiceDetailModel> getResidentInvoiceDetail(String invoiceId);

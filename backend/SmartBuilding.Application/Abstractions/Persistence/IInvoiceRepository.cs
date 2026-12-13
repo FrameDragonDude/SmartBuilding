@@ -35,7 +35,8 @@ public interface IInvoiceRepository
         string? residentId,
         string? status,
         int? year,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? apartmentId = null);
 
     Task<ResidentInvoiceDetailDto?> GetResidentInvoiceDetailAsync(
         string invoiceId,

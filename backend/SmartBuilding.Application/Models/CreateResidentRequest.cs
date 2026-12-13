@@ -9,4 +9,8 @@ public sealed record CreateResidentRequest(
     string Gender,
     string ApartmentId,
     string ContractType,
-    DateTime StartDate);
+    DateTime StartDate,
+    bool AntiSpeculationCommitted = false,
+    int HoldingMonths = 24,
+    string? ContractNote = null,
+    string? ContractFileUrl = null);

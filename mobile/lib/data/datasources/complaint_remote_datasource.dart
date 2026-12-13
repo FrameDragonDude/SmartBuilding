@@ -6,12 +6,14 @@ import '../url/api_urls.dart';
 abstract class IComplaintRemoteDataSource {
   Future<ComplaintSummaryDataModel> getComplaints({
     String residentId = 'Res1',
+    String? apartmentId,
     String? category,
     String? status,
   });
 
   Future<bool> createComplaint({
     required String residentId,
+    String? apartmentId,
     required String category,
     required String title,
     required String content,
@@ -27,6 +29,7 @@ class ComplaintRemoteDataSourceImpl implements IComplaintRemoteDataSource {
   @override
   Future<ComplaintSummaryDataModel> getComplaints({
     String residentId = 'Res1',
+    String? apartmentId,
     String? category,
     String? status,
   }) async {
@@ -35,6 +38,7 @@ class ComplaintRemoteDataSourceImpl implements IComplaintRemoteDataSource {
         ApiUrls.complaints,
         queryParameters: {
           'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
           if (category != null && category.isNotEmpty) 'category': category,
           if (status != null && status.isNotEmpty) 'status': status,
         },
@@ -48,6 +52,7 @@ class ComplaintRemoteDataSourceImpl implements IComplaintRemoteDataSource {
   @override
   Future<bool> createComplaint({
     required String residentId,
+    String? apartmentId,
     required String category,
     required String title,
     required String content,
@@ -58,6 +63,7 @@ class ComplaintRemoteDataSourceImpl implements IComplaintRemoteDataSource {
         ApiUrls.createComplaint,
         data: {
           'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
           'category': category,
           'title': title,
           'content': content,

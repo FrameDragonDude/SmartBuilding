@@ -7,6 +7,7 @@ class CreateComplaintUseCase {
 
   Future<bool> execute({
     required String residentId,
+    String? apartmentId,
     required String category,
     required String title,
     required String content,
@@ -14,6 +15,7 @@ class CreateComplaintUseCase {
   }) {
     return repository.createComplaint(
       residentId: residentId,
+      apartmentId: apartmentId,
       category: category,
       title: title,
       content: content,

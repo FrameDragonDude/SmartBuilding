@@ -8,6 +8,9 @@ type Props = {
   buildings?: BuildingItem[]
   selectedBuildingId?: string
   onSelectBuilding?: (buildingId: string) => void
+  isBuildingLocked?: boolean
+  currentUser?: { accountId: string; username: string; fullName: string; role: string } | null
+  onLogout?: () => void
 }
 
 export function Topbar({
@@ -16,7 +19,10 @@ export function Topbar({
   onMenu,
   buildings = [],
   selectedBuildingId = 'B1',
-  onSelectBuilding
+  onSelectBuilding,
+  isBuildingLocked = false,
+  currentUser,
+  onLogout
 }: Props) {
   const currentBuilding = buildings.find((b) => b.id === selectedBuildingId)
 
@@ -31,12 +37,18 @@ export function Topbar({
         <input
           value={query}
           onChange={(event) => onQuery(event.target.value)}
-          placeholder="Tìm căn hộ, cư dân, xe, hóa đơn..."
+          placeholder="Tìm căn hộ, cư dân, xe, hóa đơn, tiện ích..."
         />
       </label>
 
       {/* Building Quick Switcher */}
       {buildings.length > 0 && onSelectBuilding && (
+        isBuildingLocked ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', fontSize: '12px', fontWeight: 700, color: '#1d4ed8' }} title="Nhân viên chỉ quản lý tòa nhà được phân công">
+            <Icon name="lock" style={{ fontSize: '15px' }} />
+            <span>{currentBuilding ? `${currentBuilding.name} (${currentBuilding.buildingCode})` : selectedBuildingId}</span>
+          </div>
+        ) : (
         <div className="topbar-building-selector" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Icon name="domain" style={{ color: '#2563eb', fontSize: '18px' }} />
           <select
@@ -65,17 +77,46 @@ export function Topbar({
               ))}
           </select>
         </div>
+        )
       )}
 
       <div className="top-actions">
         <span className="system-status">
           <i /> {currentBuilding ? currentBuilding.name : 'Ruby Suites'} · Vận hành
         </span>
-        <button className="notification">
-          <Icon name="notifications" />
-          <b />
-        </button>
-        <span className="avatar">BQ</span>
+
+        {currentUser && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: '8px' }}>
+            <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a' }}>{currentUser.fullName}</span>
+              <span style={{ fontSize: '10px', fontWeight: 600, color: '#2563eb', textTransform: 'uppercase' }}>
+                {currentUser.role}
+              </span>
+            </div>
+            <span className="avatar" title={currentUser.fullName}>
+              {currentUser.username.slice(0, 2).toUpperCase()}
+            </span>
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                title="Đăng xuất khỏi hệ thống"
+                style={{
+                  background: '#f1f5f9',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#dc2626'
+                }}
+              >
+                <Icon name="logout" style={{ fontSize: '16px' }} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   )

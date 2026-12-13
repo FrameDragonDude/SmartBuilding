@@ -8,8 +8,9 @@ import 'cubit/tien_ich_state.dart';
 
 class TienIchScreen extends StatelessWidget {
   final String? residentId;
+  final String? apartmentId;
 
-  const TienIchScreen({super.key, this.residentId});
+  const TienIchScreen({super.key, this.residentId, this.apartmentId});
 
   void _showBookingBottomSheet(BuildContext context, AmenityModel amenity) {
     int guests = 1;
@@ -169,6 +170,7 @@ class TienIchScreen extends StatelessWidget {
                       final bookingId = await cubit.bookAmenity(
                         amenityId: amenity.id,
                         residentId: residentId ?? 'Res1',
+                        apartmentId: apartmentId,
                         startTime: startTime,
                         endTime: endTime,
                         numberOfGuests: guests,
@@ -206,7 +208,7 @@ class TienIchScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => TienIchCubit()..fetchAmenitiesData(residentId: residentId ?? 'Res1'),
+      create: (context) => TienIchCubit()..fetchAmenitiesData(residentId: residentId ?? 'Res1', apartmentId: apartmentId),
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: BlocConsumer<TienIchCubit, TienIchState>(
@@ -265,7 +267,7 @@ class TienIchScreen extends StatelessWidget {
 
               return RefreshIndicator(
                 onRefresh: () async {
-                  await context.read<TienIchCubit>().fetchAmenitiesData(residentId: residentId ?? 'Res1');
+                  await context.read<TienIchCubit>().fetchAmenitiesData(residentId: residentId ?? 'Res1', apartmentId: apartmentId);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),

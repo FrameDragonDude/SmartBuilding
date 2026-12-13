@@ -3,7 +3,7 @@ import '../model/home_data_model.dart';
 import '../url/api_urls.dart';
 
 abstract class IHomeRemoteDataSource {
-  Future<HomeDataModel> getHomeData({String residentId = 'Res1'});
+  Future<HomeDataModel> getHomeData({String residentId = 'Res1', String? apartmentId});
 }
 
 class HomeRemoteDataSourceImpl implements IHomeRemoteDataSource {
@@ -12,11 +12,14 @@ class HomeRemoteDataSourceImpl implements IHomeRemoteDataSource {
   HomeRemoteDataSourceImpl({ApiClient? apiClient}) : apiClient = apiClient ?? ApiClient();
 
   @override
-  Future<HomeDataModel> getHomeData({String residentId = 'Res1'}) async {
+  Future<HomeDataModel> getHomeData({String residentId = 'Res1', String? apartmentId}) async {
     try {
       final response = await apiClient.dio.get(
         ApiUrls.homeData,
-        queryParameters: {'residentId': residentId},
+        queryParameters: {
+          'residentId': residentId,
+          if (apartmentId != null && apartmentId.isNotEmpty) 'apartmentId': apartmentId,
+        },
       );
       return HomeDataModel.fromJson(response.data);
     } catch (e) {

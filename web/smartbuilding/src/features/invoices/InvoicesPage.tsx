@@ -45,7 +45,9 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
 
   // Modals
   const [isGenerateOpen, setIsGenerateOpen] = useState(false)
-  const [genMonth, setGenMonth] = useState(8)
+  const [selectedMonth, setSelectedMonth] = useState<number>(0) // 0 = Tất cả các kỳ
+  const [selectedYear, setSelectedYear] = useState<number>(2026)
+  const [genMonth, setGenMonth] = useState(12)
   const [genYear, setGenYear] = useState(2026)
   const [isMisaOpen, setIsMisaOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -59,18 +61,20 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
   const loadData = async () => {
     try {
       const targetBuilding = buildingId !== 'All' ? buildingId : undefined
+      const summaryMonth = selectedMonth === 0 ? undefined : selectedMonth
+      const summaryYear = selectedMonth === 0 ? undefined : selectedYear
       const [invData, sumData, pendData, penData, revData] = await Promise.all([
         getInvoices({
           search: search || undefined,
           filterTab: filterTab !== 'All' ? filterTab : undefined,
-          month: 8,
-          year: 2026,
+          month: summaryMonth,
+          year: summaryYear,
           buildingId: targetBuilding
         }),
-        getInvoiceSummary(8, 2026, targetBuilding),
+        getInvoiceSummary(summaryMonth, summaryYear, targetBuilding),
         getPendingPayments(),
         getPenalties(),
-        getRevenueStructure(8, 2026)
+        getRevenueStructure(summaryMonth, summaryYear)
       ])
 
       setInvoices(invData)
@@ -93,7 +97,7 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
       loadData()
     }, 200)
     return () => clearTimeout(handler)
-  }, [search, filterTab, buildingId])
+  }, [search, filterTab, buildingId, selectedMonth, selectedYear])
 
   useEffect(() => {
     loadData()
@@ -201,6 +205,8 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
       const res = await generateMonthlyInvoices(genMonth, genYear)
       setFeedback(res.message)
       setIsGenerateOpen(false)
+      setSelectedMonth(genMonth)
+      setSelectedYear(genYear)
       setTimeout(() => setFeedback(null), 4000)
       await loadData()
     } catch (err: unknown) {
@@ -243,7 +249,32 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
       {/* 1. Page Header Actions */}
       <section style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <span className="eyebrow">PHÂN HỆ TÀI CHÍNH & KẾ TOÁN · Kỳ kết chuyển: T08/2026</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span className="eyebrow">
+              PHÂN HỆ TÀI CHÍNH & KẾ TOÁN · {selectedMonth === 0 ? 'Tất cả các kỳ' : `Kỳ kết chuyển: T${String(selectedMonth).padStart(2, '0')}/${selectedYear}`}
+            </span>
+            <select
+              value={selectedMonth}
+              onChange={e => setSelectedMonth(Number(e.target.value))}
+              style={{
+                padding: '3px 8px',
+                borderRadius: '6px',
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc',
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#1e293b',
+                cursor: 'pointer'
+              }}
+            >
+              <option value={0}>Tất cả các kỳ</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => (
+                <option key={m} value={m}>
+                  Tháng {String(m).padStart(2, '0')}/{selectedYear}
+                </option>
+              ))}
+            </select>
+          </div>
           <h1 style={{ margin: '4px 0 0', fontSize: '24px', color: '#0f172a' }}>
             Hóa đơn, Thu phí & Đối soát Kế toán
           </h1>
@@ -280,7 +311,7 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
       <section className="module-metrics" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
         <article className="module-metric blue">
           <span><Icon name="account_balance_wallet" /></span>
-          <label>TỔNG PHÁT HÀNH T08</label>
+          <label>{selectedMonth === 0 ? 'TỔNG PHÁT HÀNH (TẤT CẢ KỲ)' : `TỔNG PHÁT HÀNH T${String(selectedMonth).padStart(2, '0')}`}</label>
           <strong>{metrics.totalAmount}</strong>
           <small style={{ color: '#059669' }}>↗ +4,2% so kỳ trước</small>
         </article>
@@ -296,7 +327,7 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
           <span><Icon name="hourglass_top" /></span>
           <label>TỒN ĐỌNG TRONG HẠN</label>
           <strong>{metrics.pendingAmount}</strong>
-          <small>Hạn chót: 25/08/2026</small>
+          <small>{selectedMonth === 0 ? 'Toàn bộ các kỳ đang theo dõi' : `Hạn chót: 25/${String(selectedMonth).padStart(2, '0')}/${selectedYear}`}</small>
         </article>
 
         <article className="module-metric red">
@@ -406,6 +437,11 @@ export function InvoicesPage({ query, buildingId }: { query: string; buildingId?
                       >
                         <td>
                           <span className="invoice-code-link">{item.invoiceCode}</span>
+                          <div style={{ marginTop: '3px' }}>
+                            <span style={{ display: 'inline-block', padding: '1px 7px', borderRadius: '6px', background: '#eff6ff', color: '#1d4ed8', fontSize: '11px', fontWeight: 700, border: '1px solid #dbeafe' }}>
+                              Kỳ T{String(item.billingMonth).padStart(2, '0')}/{item.billingYear}
+                            </span>
+                          </div>
                         </td>
                         <td className="invoice-apt-cell">
                           <strong>{item.apartmentNumber}</strong>

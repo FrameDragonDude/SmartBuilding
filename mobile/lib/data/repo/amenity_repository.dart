@@ -17,8 +17,8 @@ class AmenityRepository implements IAmenityRepository {
   }
 
   @override
-  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1'}) {
-    return remoteDataSource.getMyBookings(residentId: residentId);
+  Future<List<AmenityBookingModel>> getMyBookings({String residentId = 'Res1', String? apartmentId}) {
+    return remoteDataSource.getMyBookings(residentId: residentId, apartmentId: apartmentId);
   }
 
   @override
@@ -37,6 +37,7 @@ class AmenityRepository implements IAmenityRepository {
   Future<String> bookAmenity({
     required String amenityId,
     required String residentId,
+    String? apartmentId,
     required DateTime startTime,
     required DateTime endTime,
     int numberOfGuests = 1,
@@ -44,6 +45,7 @@ class AmenityRepository implements IAmenityRepository {
     return remoteDataSource.bookAmenity(
       amenityId: amenityId,
       residentId: residentId,
+      apartmentId: apartmentId,
       startTime: startTime,
       endTime: endTime,
       numberOfGuests: numberOfGuests,

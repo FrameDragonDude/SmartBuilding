@@ -13,8 +13,9 @@ import 'widgets/floating_report_button.dart';
 
 class KhieuNaiScreen extends StatelessWidget {
   final String? residentId;
+  final String? apartmentId;
 
-  const KhieuNaiScreen({super.key, this.residentId});
+  const KhieuNaiScreen({super.key, this.residentId, this.apartmentId});
 
   ComplaintStatusType _getStatusType(String status) {
     switch (status.toLowerCase()) {
@@ -49,7 +50,11 @@ class KhieuNaiScreen extends StatelessWidget {
     }
   }
 
-  void _showCreateComplaintModal(BuildContext parentContext, {required String residentId}) {
+  void _showCreateComplaintModal(
+    BuildContext parentContext, {
+    required String residentId,
+    String? apartmentId,
+  }) {
     final titleController = TextEditingController();
     final contentController = TextEditingController();
     final customCategoryController = TextEditingController();
@@ -117,23 +122,37 @@ class KhieuNaiScreen extends StatelessWidget {
                     const SizedBox(height: 12),
 
                     // Category Selector Dropdown
-                    const Text('Danh mục sự cố:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text('Danh mục sự cố:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       initialValue: selectedCategory,
                       decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                       items: const [
-                        DropdownMenuItem(value: 'Sanitation', child: Text('Vệ sinh môi trường')),
-                        DropdownMenuItem(value: 'Noise', child: Text('Tiếng ồn & An ninh')),
-                        DropdownMenuItem(value: 'FacilityDamage', child: Text('Hỏng hóc hạ tầng & Thiết bị')),
-                        DropdownMenuItem(value: 'Security', child: Text('An ninh & Thẻ từ')),
-                        DropdownMenuItem(value: 'Other', child: Text('Khác (Tự nhập danh mục)')),
+                        DropdownMenuItem(
+                            value: 'Sanitation',
+                            child: Text('Vệ sinh môi trường')),
+                        DropdownMenuItem(
+                            value: 'Noise', child: Text('Tiếng ồn & An ninh')),
+                        DropdownMenuItem(
+                            value: 'FacilityDamage',
+                            child: Text('Hỏng hóc hạ tầng & Thiết bị')),
+                        DropdownMenuItem(
+                            value: 'Security', child: Text('An ninh & Thẻ từ')),
+                        DropdownMenuItem(
+                            value: 'Other',
+                            child: Text('Khác (Tự nhập danh mục)')),
                       ],
                       onChanged: (val) {
-                        if (val != null) setModalState(() => selectedCategory = val);
+                        if (val != null) {
+                          setModalState(() => selectedCategory = val);
+                        }
                       },
                     ),
                     if (selectedCategory == 'Other') ...[
@@ -142,40 +161,51 @@ class KhieuNaiScreen extends StatelessWidget {
                         controller: customCategoryController,
                         decoration: InputDecoration(
                           hintText: 'Nhập tên danh mục sự cố mới...',
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ],
                     const SizedBox(height: 14),
 
                     // Title TextField
-                    const Text('Tiêu đề phản ánh:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text('Tiêu đề phản ánh:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 6),
                     TextField(
                       controller: titleController,
                       decoration: InputDecoration(
                         hintText: 'Ví dụ: Đèn hành lang tầng 3 bị hỏng...',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
                     const SizedBox(height: 14),
 
                     // Content TextField
-                    const Text('Nội dung chi tiết:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text('Nội dung chi tiết:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 6),
                     TextField(
                       controller: contentController,
                       maxLines: 3,
                       decoration: InputDecoration(
-                        hintText: 'Mô tả chi tiết vị trí và tình trạng sự cố...',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        hintText:
+                            'Mô tả chi tiết vị trí và tình trạng sự cố...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
                     const SizedBox(height: 14),
 
                     // Image Attachment Section
-                    const Text('Hình ảnh đính kèm minh chứng:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text('Hình ảnh đính kèm minh chứng:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 6),
                     if (selectedImageFile != null) ...[
                       Stack(
@@ -204,7 +234,8 @@ class KhieuNaiScreen extends StatelessWidget {
                                   color: Colors.black54,
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.close, color: Colors.white, size: 18),
+                                child: const Icon(Icons.close,
+                                    color: Colors.white, size: 18),
                               ),
                             ),
                           ),
@@ -216,12 +247,20 @@ class KhieuNaiScreen extends StatelessWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => pickImage(ImageSource.gallery),
-                              icon: const Icon(Icons.photo_library_outlined, size: 18, color: AppColors.secondary),
-                              label: const Text('Thư viện ảnh', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondary)),
+                              icon: const Icon(Icons.photo_library_outlined,
+                                  size: 18, color: AppColors.secondary),
+                              label: const Text('Thư viện ảnh',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.secondary)),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: AppColors.secondary),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                side: const BorderSide(
+                                    color: AppColors.secondary),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
                               ),
                             ),
                           ),
@@ -229,12 +268,20 @@ class KhieuNaiScreen extends StatelessWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => pickImage(ImageSource.camera),
-                              icon: const Icon(Icons.camera_alt_outlined, size: 18, color: AppColors.secondary),
-                              label: const Text('Chụp ảnh', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondary)),
+                              icon: const Icon(Icons.camera_alt_outlined,
+                                  size: 18, color: AppColors.secondary),
+                              label: const Text('Chụp ảnh',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.secondary)),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: AppColors.secondary),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                side: const BorderSide(
+                                    color: AppColors.secondary),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
                               ),
                             ),
                           ),
@@ -248,25 +295,30 @@ class KhieuNaiScreen extends StatelessWidget {
                       onPressed: () async {
                         if (titleController.text.trim().isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Vui lòng nhập tiêu đề phản ánh!')),
+                            const SnackBar(
+                                content:
+                                    Text('Vui lòng nhập tiêu đề phản ánh!')),
                           );
                           return;
                         }
 
-                        final finalCategory = (selectedCategory == 'Other' && customCategoryController.text.trim().isNotEmpty)
+                        final finalCategory = (selectedCategory == 'Other' &&
+                                customCategoryController.text.trim().isNotEmpty)
                             ? customCategoryController.text.trim()
                             : selectedCategory;
 
                         // Generate an image URL for the attached image or sample photo
                         String? imageUrl;
                         if (selectedImageFile != null) {
-                          imageUrl = 'https://storage.bms.vn/complaints/res_${DateTime.now().millisecondsSinceEpoch}.jpg';
+                          imageUrl =
+                              'https://storage.bms.vn/complaints/res_${DateTime.now().millisecondsSinceEpoch}.jpg';
                         }
 
                         Navigator.pop(context); // Close bottom sheet
 
                         await cubit.createComplaint(
                           residentId: residentId,
+                          apartmentId: apartmentId,
                           title: titleController.text.trim(),
                           content: contentController.text.trim(),
                           category: finalCategory,
@@ -274,12 +326,14 @@ class KhieuNaiScreen extends StatelessWidget {
                         );
                       },
                       icon: const Icon(Icons.send_rounded, size: 18),
-                      label: const Text('GỬI PHẢN ÁNH SỰ CỐ', style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: const Text('GỬI PHẢN ÁNH SỰ CỐ',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.secondary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
                   ],
@@ -294,8 +348,10 @@ class KhieuNaiScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentResId = residentId ?? 'Res1';
     return BlocProvider(
-      create: (context) => KhieuNaiCubit()..fetchComplaints(residentId: residentId ?? 'Res1'),
+      create: (context) => KhieuNaiCubit()
+        ..fetchComplaints(residentId: currentResId, apartmentId: apartmentId),
       child: Scaffold(
         backgroundColor: AppColors.background,
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
@@ -303,7 +359,11 @@ class KhieuNaiScreen extends StatelessWidget {
           builder: (scaffoldContext) {
             return FloatingReportButton(
               onPressed: () {
-                _showCreateComplaintModal(scaffoldContext, residentId: residentId ?? 'Res1');
+                _showCreateComplaintModal(
+                  scaffoldContext,
+                  residentId: currentResId,
+                  apartmentId: apartmentId,
+                );
               },
             );
           },
@@ -343,13 +403,17 @@ class KhieuNaiScreen extends StatelessWidget {
                   statusText: _getStatusText(item.status),
                   timeText: item.createdAt,
                   imageUrl: item.attachedImageUrl,
-                  attachmentText: item.attachedImageUrl != null ? '1 ảnh đính kèm' : null,
+                  attachmentText:
+                      item.attachedImageUrl != null ? '1 ảnh đính kèm' : null,
                 );
               }).toList();
 
               return RefreshIndicator(
                 onRefresh: () async {
-                  await context.read<KhieuNaiCubit>().fetchComplaints(residentId: residentId ?? 'Res1');
+                  await context.read<KhieuNaiCubit>().fetchComplaints(
+                        residentId: currentResId,
+                        apartmentId: apartmentId,
+                      );
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -364,7 +428,8 @@ class KhieuNaiScreen extends StatelessWidget {
                       // Stats Cards Section
                       ComplaintStatsSection(
                         totalCount: summary.totalCount,
-                        processingCount: summary.pendingCount + summary.processingCount,
+                        processingCount:
+                            summary.pendingCount + summary.processingCount,
                         completedCount: summary.resolvedCount,
                       ),
                       const SizedBox(height: 16),
@@ -373,7 +438,11 @@ class KhieuNaiScreen extends StatelessWidget {
                       ComplaintFilterChips(
                         selectedFilter: state.selectedFilter,
                         onFilterSelected: (filter) {
-                          context.read<KhieuNaiCubit>().filterComplaints(filter, residentId: residentId ?? 'Res1');
+                          context.read<KhieuNaiCubit>().filterComplaints(
+                                filter,
+                                residentId: currentResId,
+                                apartmentId: apartmentId,
+                              );
                         },
                       ),
                       const SizedBox(height: 16),
@@ -391,10 +460,13 @@ class KhieuNaiScreen extends StatelessWidget {
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: cardDataList.length,
-                          separatorBuilder: (context, index) => const SizedBox(height: 12),
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             return ComplaintCard(
                               data: cardDataList[index],
+                              onTap: () => _showComplaintDetailDialog(
+                                  context, cardDataList[index]),
                             );
                           },
                         ),
@@ -408,6 +480,144 @@ class KhieuNaiScreen extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+
+  void _showComplaintDetailDialog(
+      BuildContext context, ComplaintCardData data) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.lightSlateContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                data.code,
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.secondary),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                data.title,
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.lightBlueContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: [
+                    _buildDetailRow('Vị trí:', data.location),
+                    const Divider(height: 12),
+                    _buildDetailRow(
+                        'Thời gian gửi:', data.timeText ?? 'Gần đây'),
+                    const Divider(height: 12),
+                    _buildDetailRow('Trạng thái xử lý:', data.statusText),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Nội dung phản ánh:',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                data.description,
+                style: const TextStyle(
+                    fontSize: 13, height: 1.4, color: AppColors.textSecondary),
+              ),
+              if (data.imageUrl != null && data.imageUrl!.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Hình ảnh minh chứng:',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    data.imageUrl!,
+                    height: 180,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      height: 120,
+                      color: AppColors.lightSlateContainer,
+                      child: const Center(
+                        child: Icon(Icons.broken_image_outlined,
+                            size: 40, color: Colors.grey),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.secondary,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Đóng', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 }

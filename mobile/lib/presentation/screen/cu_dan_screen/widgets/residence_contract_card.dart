@@ -61,7 +61,9 @@ class _ResidenceContractCardState extends State<ResidenceContractCard> {
                 ),
                 const Spacer(),
                 Icon(
-                  _isExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
+                  _isExpanded
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_right_rounded,
                   color: AppColors.textSecondary,
                   size: 24,
                 ),
@@ -132,8 +134,8 @@ class _ResidenceContractCardState extends State<ResidenceContractCard> {
 
                     // Active Status Badge
                     Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppColors.lightBlueContainer,
                         borderRadius: BorderRadius.circular(16),
@@ -268,7 +270,7 @@ class _ResidenceContractCardState extends State<ResidenceContractCard> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () {},
+                        onTap: () => _showContractFileDialog(context),
                         child: Row(
                           children: const [
                             Text(
@@ -294,6 +296,81 @@ class _ResidenceContractCardState extends State<ResidenceContractCard> {
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  void _showContractFileDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Hợp đồng Cư trú Điện tử',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildInfoRow('Mã hợp đồng:', widget.contractCode),
+            const Divider(height: 12),
+            _buildInfoRow('Tên tệp:', widget.fileName),
+            const Divider(height: 12),
+            _buildInfoRow('Vai trò:', widget.tenantRole),
+            const Divider(height: 12),
+            _buildInfoRow('Trạng thái:', widget.statusText),
+            const Divider(height: 12),
+            _buildInfoRow(
+                'Hiệu lực:', '${widget.startDate} - ${widget.endDate}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Đang tải tệp hợp đồng về thiết bị...'),
+                  backgroundColor: AppColors.secondary,
+                ),
+              );
+            },
+            child: const Text('Tải về'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.secondary,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Đóng', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
   }

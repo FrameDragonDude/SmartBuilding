@@ -1,5 +1,7 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../common/network/api_client.dart';
 import '../../../configs/theme/app_color.dart';
 import '../../../main.dart';
 import 'cubit/auth_cubit.dart';
@@ -25,6 +27,158 @@ class _LoginScreenState extends State<LoginScreen> {
     _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _showForgotPasswordDialog(BuildContext outerContext) {
+    final idController = TextEditingController(text: _usernameController.text.trim());
+    final otpController = TextEditingController();
+    final newPassController = TextEditingController();
+    bool otpSent = false;
+    bool busy = false;
+    String? otpPreview;
+    String? errMsg;
+
+    showDialog(
+      context: outerContext,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> requestOtp() async {
+              if (idController.text.trim().isEmpty) {
+                setDialogState(() => errMsg = 'Vui lòng nhập Email / Tên đăng nhập / SĐT');
+                return;
+              }
+              setDialogState(() {
+                busy = true;
+                errMsg = null;
+              });
+              try {
+                final res = await ApiClient().dio.post('/auth/forgot-password', data: {
+                  'identifier': idController.text.trim(),
+                });
+                final data = res.data;
+                setDialogState(() {
+                  otpSent = true;
+                  otpPreview = data is Map ? data['otpPreview']?.toString() : null;
+                  if (otpPreview != null) otpController.text = otpPreview!;
+                });
+              } on DioException catch (e) {
+                final d = e.response?.data;
+                setDialogState(() => errMsg = d is Map ? (d['message']?.toString() ?? 'Không tìm thấy tài khoản') : 'Lỗi kết nối máy chủ');
+              } finally {
+                setDialogState(() => busy = false);
+              }
+            }
+
+            Future<void> resetPassword() async {
+              if (otpController.text.trim().isEmpty || newPassController.text.trim().length < 4) {
+                setDialogState(() => errMsg = 'Nhập đủ mã OTP và mật khẩu mới (>= 4 ký tự)');
+                return;
+              }
+              setDialogState(() {
+                busy = true;
+                errMsg = null;
+              });
+              try {
+                await ApiClient().dio.post('/auth/reset-password', data: {
+                  'identifier': idController.text.trim(),
+                  'otp': otpController.text.trim(),
+                  'newPassword': newPassController.text.trim(),
+                });
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (outerContext.mounted) {
+                  ScaffoldMessenger.of(outerContext).showSnackBar(
+                    const SnackBar(
+                      content: Text('Đổi mật khẩu qua OTP thành công! Vui lòng đăng nhập lại.'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                }
+              } on DioException catch (e) {
+                final d = e.response?.data;
+                setDialogState(() => errMsg = d is Map ? (d['message']?.toString() ?? 'Mã OTP không đúng') : 'Lỗi đặt lại mật khẩu');
+              } finally {
+                setDialogState(() => busy = false);
+              }
+            }
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('Khôi phục mật khẩu (OTP)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: idController,
+                      enabled: !otpSent,
+                      decoration: const InputDecoration(
+                        labelText: 'Tên đăng nhập / Email / SĐT',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    if (otpSent) ...[
+                      const SizedBox(height: 12),
+                      if (otpPreview != null)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(8),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.blue.shade200),
+                          ),
+                          child: Text(
+                            'Mã OTP xác thực (Demo): $otpPreview',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade800),
+                          ),
+                        ),
+                      TextField(
+                        controller: otpController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Nhập mã OTP (6 số)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: newPassController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Mật khẩu mới',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 10),
+                      Text(errMsg!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Hủy'),
+                ),
+                ElevatedButton(
+                  onPressed: busy ? null : (otpSent ? resetPassword : requestOtp),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.secondary, foregroundColor: Colors.white),
+                  child: Text(busy ? 'Đang xử lý...' : (otpSent ? 'Đổi mật khẩu' : 'Gửi mã OTP')),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   void _onLogin(BuildContext context) {
@@ -226,7 +380,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ],
                             ),
                             TextButton(
-                              onPressed: () {},
+                              onPressed: () => _showForgotPasswordDialog(context),
                               style: TextButton.styleFrom(padding: EdgeInsets.zero),
                               child: const Text(
                                 "Quên mật khẩu?",

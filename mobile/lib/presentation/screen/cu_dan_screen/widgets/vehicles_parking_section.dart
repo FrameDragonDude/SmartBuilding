@@ -56,7 +56,8 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
 
                 // Vehicles Count Pill
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.lightBlueContainer,
                     borderRadius: BorderRadius.circular(12),
@@ -73,7 +74,9 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                 const Spacer(),
 
                 Icon(
-                  _isExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
+                  _isExpanded
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_right_rounded,
                   color: AppColors.textSecondary,
                   size: 24,
                 ),
@@ -92,8 +95,11 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
               separatorBuilder: (context, index) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final v = vehicleList[index];
-                final isCar = v.vehicleType.toLowerCase().contains('car') || v.vehicleType.toLowerCase().contains('ô tô');
-                final icon = isCar ? Icons.directions_car_rounded : Icons.two_wheeler_rounded;
+                final isCar = v.vehicleType.toLowerCase().contains('car') ||
+                    v.vehicleType.toLowerCase().contains('ô tô');
+                final icon = isCar
+                    ? Icons.directions_car_rounded
+                    : Icons.two_wheeler_rounded;
                 final brandTitle = (v.brand != null && v.brand!.isNotEmpty)
                     ? '${v.vehicleType} ${v.brand}'
                     : '${v.vehicleType} đăng ký';

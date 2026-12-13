@@ -1,5 +1,6 @@
 class HomeDataModel {
   final ResidentHomeModel? resident;
+  final List<ResidentHomeModel> apartments;
   final InvoiceHomeModel? invoice;
   final List<VehicleHomeModel> vehicles;
   final AmenityBookingHomeModel? upcomingBooking;
@@ -7,6 +8,7 @@ class HomeDataModel {
 
   HomeDataModel({
     this.resident,
+    this.apartments = const [],
     this.invoice,
     this.vehicles = const [],
     this.upcomingBooking,
@@ -14,10 +16,18 @@ class HomeDataModel {
   });
 
   factory HomeDataModel.fromJson(Map<String, dynamic> json) {
+    final singleResident = json['resident'] != null
+        ? ResidentHomeModel.fromJson(json['resident'])
+        : null;
+    final parsedApartments = json['apartments'] != null
+        ? (json['apartments'] as List)
+            .map((a) => ResidentHomeModel.fromJson(a))
+            .toList()
+        : (singleResident != null ? [singleResident] : <ResidentHomeModel>[]);
+
     return HomeDataModel(
-      resident: json['resident'] != null
-          ? ResidentHomeModel.fromJson(json['resident'])
-          : null,
+      resident: singleResident ?? (parsedApartments.isNotEmpty ? parsedApartments.first : null),
+      apartments: parsedApartments,
       invoice: json['invoice'] != null
           ? InvoiceHomeModel.fromJson(json['invoice'])
           : null,
@@ -38,6 +48,7 @@ class HomeDataModel {
 
 class ResidentHomeModel {
   final String residentId;
+  final String apartmentId;
   final String fullName;
   final String apartmentNumber;
   final String floorNumber;
@@ -51,6 +62,7 @@ class ResidentHomeModel {
 
   ResidentHomeModel({
     required this.residentId,
+    this.apartmentId = '',
     required this.fullName,
     required this.apartmentNumber,
     required this.floorNumber,
@@ -66,6 +78,7 @@ class ResidentHomeModel {
   factory ResidentHomeModel.fromJson(Map<String, dynamic> json) {
     return ResidentHomeModel(
       residentId: json['residentId'] ?? '',
+      apartmentId: json['apartmentId'] ?? '',
       fullName: json['fullName'] ?? '',
       apartmentNumber: json['apartmentNumber'] ?? '',
       floorNumber: json['floorNumber'] ?? '',

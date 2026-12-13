@@ -7,12 +7,14 @@ class GetComplaintsUseCase {
   GetComplaintsUseCase(this.repository);
 
   Future<ComplaintSummaryDataModel> execute({
-    String residentId = '',
+    String residentId = 'Res1',
+    String? apartmentId,
     String? category,
     String? status,
   }) async {
     return await repository.getComplaints(
       residentId: residentId,
+      apartmentId: apartmentId,
       category: category,
       status: status,
     );
