@@ -72,71 +72,13 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
   @override
   void initState() {
     super.initState();
-    _docs = widget.documents.isEmpty
-        ? [
-            const LegalDocItemData(
-              id: 'DOC-CCCD-01',
-              title: 'CCCD Mặt trước',
-              codeOrSubtitle: '079095001234',
-              subtext: 'Cấp ngày: 10/06/2021',
-              rightText: 'Cục CSQLHC về TTXH',
-              isApproved: true,
-              previewImageUrl:
-                  'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
-            ),
-            const LegalDocItemData(
-              id: 'DOC-CCCD-02',
-              title: 'CCCD Mặt sau',
-              codeOrSubtitle: 'Chip điện tử & Vân tay',
-              subtext: 'Đặc điểm nhận dạng: Nốt ruồi cánh mũi',
-              rightText: '10/06/2021',
-              isApproved: true,
-              previewImageUrl:
-                  'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
-            ),
-            const LegalDocItemData(
-              id: 'DOC-CT07-01',
-              title: 'Xác nhận Tạm trú (CT07)',
-              codeOrSubtitle: 'Mã: TT-2024-08A',
-              subtext: 'Công an Phường An Phú',
-              rightText: 'Hạn: 01/2026',
-              isApproved: true,
-              customIcon: Icon(Icons.description_outlined,
-                  color: AppColors.secondary, size: 22),
-              previewImageUrl:
-                  'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
-            ),
-            const LegalDocItemData(
-              id: 'DOC-TAMVANG-01',
-              title: 'Khai báo Tạm vắng (TamVang)',
-              codeOrSubtitle: 'Tùy chọn khi vắng mặt > 30 ngày',
-              subtext: 'Chưa có bản ghi phát sinh',
-              rightText: '',
-              isApproved: false,
-              actionLabel: 'Nộp khai báo',
-              customIcon: Icon(Icons.flight_takeoff_rounded,
-                  color: AppColors.textSecondary, size: 22),
-            ),
-            const LegalDocItemData(
-              id: 'DOC-KETHON-01',
-              title: 'Đăng ký kết hôn (GiayKetHon)',
-              codeOrSubtitle: 'Hồ sơ đồng sở hữu / Bảo lãnh',
-              subtext: 'Dành cho cư trú cùng gia đình',
-              rightText: '',
-              isApproved: false,
-              actionLabel: 'Tải lên hồ sơ',
-              customIcon: Icon(Icons.favorite_outline_rounded,
-                  color: AppColors.textSecondary, size: 22),
-            ),
-          ]
-        : _mapDocuments(widget.documents);
+    _docs = _mapDocuments(widget.documents);
   }
 
   @override
   void didUpdateWidget(covariant LegalDocumentsSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.documents != widget.documents &&
-        widget.documents.isNotEmpty) {
+    if (oldWidget.documents != widget.documents) {
       _docs = _mapDocuments(widget.documents);
     }
   }
@@ -913,6 +855,12 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
         const SizedBox(height: 12),
 
         // Document Cards List
+        if (_docs.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('Chưa có hồ sơ pháp lý nào được tải lên.'),
+          )
+        else
         ListView.separated(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -987,9 +935,9 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
               ),
               child: Center(
                 child: item.customIcon ??
-                    Image.network(
-                      item.previewImageUrl ??
-                          'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=100&q=80',
+                    (item.previewImageUrl?.isNotEmpty == true
+                        ? Image.network(
+                      item.previewImageUrl!,
                       width: 32,
                       height: 32,
                       fit: BoxFit.cover,
@@ -998,7 +946,12 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         color: AppColors.secondary,
                         size: 22,
                       ),
-                    ),
+                    )
+                        : const Icon(
+                            Icons.description_outlined,
+                            color: AppColors.secondary,
+                            size: 22,
+                          )),
               ),
             ),
             const SizedBox(width: 12),

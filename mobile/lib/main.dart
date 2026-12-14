@@ -21,7 +21,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService().initialize();
   final isLoggedIn = await AuthSession.isLoggedIn();
-  final residentId = isLoggedIn ? await AuthSession.getResidentId() : 'Res1';
+  final residentId = isLoggedIn ? await AuthSession.getResidentId() : null;
   runApp(MyApp(isLoggedIn: isLoggedIn, residentId: residentId));
 }
 
@@ -37,12 +37,12 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
 class MyApp extends StatelessWidget {
   final bool isLoggedIn;
-  final String residentId;
+  final String? residentId;
 
   const MyApp({
     super.key,
     this.isLoggedIn = false,
-    this.residentId = 'Res1',
+    this.residentId,
   });
 
   @override
@@ -53,8 +53,8 @@ class MyApp extends StatelessWidget {
       title: 'Smart Building',
       scrollBehavior: AppScrollBehavior(),
       theme: ThemeData.light(),
-      home: isLoggedIn
-          ? MainNavigationScreen(residentId: residentId)
+      home: isLoggedIn && residentId != null && residentId!.isNotEmpty
+          ? MainNavigationScreen(residentId: residentId!)
           : const LoginScreen(),
     );
   }
@@ -63,7 +63,7 @@ class MyApp extends StatelessWidget {
 class MainNavigationScreen extends StatefulWidget {
   final String residentId;
 
-  const MainNavigationScreen({super.key, this.residentId = 'Res1'});
+  const MainNavigationScreen({super.key, required this.residentId});
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();

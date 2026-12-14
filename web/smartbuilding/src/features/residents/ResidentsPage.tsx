@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useRef } from 'react'
 import { Icon } from '../../components/Icon'
 import {
   getResidents,
+  getResidentAccounts,
   getResidentDetail,
   getResidentMetrics,
   getApartments,
@@ -21,6 +22,7 @@ import {
   checkoutApartment,
   sendResidentNotification,
   type Resident,
+  type ResidentAccountItem,
   type ResidentDetail,
   type ResidentSummaryMetrics,
   type ApartmentOption,
@@ -70,6 +72,10 @@ export function ResidentsPage({
 
   // Create Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [createMode, setCreateMode] = useState<'new' | 'existing'>('new')
+  const [residentAccounts, setResidentAccounts] = useState<ResidentAccountItem[]>([])
+  const [residentAccountSearch, setResidentAccountSearch] = useState('')
+  const [selectedExistingResidentId, setSelectedExistingResidentId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [uploadingContract, setUploadingContract] = useState(false)
   const [contractUploadError, setContractUploadError] = useState<string | null>(null)
@@ -111,6 +117,13 @@ export function ResidentsPage({
       onResetTriggerCreate?.()
     }
   }, [triggerCreateModal, onResetTriggerCreate])
+
+  useEffect(() => {
+    if (!isCreateOpen) return
+    getResidentAccounts()
+      .then(setResidentAccounts)
+      .catch(() => setResidentAccounts([]))
+  }, [isCreateOpen])
 
   // Load data function
   const [viewingRequests, setViewingRequests] = useState<ViewingRequestItem[]>([])
@@ -337,15 +350,37 @@ export function ResidentsPage({
     setCreateError(null)
     setCreateSuccess(null)
 
-    if (!formData.fullName.trim()) {
+    const existingResident = createMode === 'existing'
+      ? residentAccounts.find(account => account.residentId === selectedExistingResidentId)
+      : undefined
+
+    if (createMode === 'existing' && !existingResident) {
+      setCreateError('Vui lòng tìm và chọn tài khoản cư dân cần gắn vào căn hộ.')
+      return
+    }
+
+    const payload: CreateResidentPayload = existingResident
+      ? {
+          ...formData,
+          residentId: existingResident.residentId,
+          fullName: existingResident.fullName,
+          identityCardNumber: '',
+          phoneNumber: existingResident.phone,
+          email: existingResident.email,
+          dateOfBirth: '1995-01-01',
+          gender: 'Khác'
+        }
+      : formData
+
+    if (createMode === 'new' && !payload.fullName.trim()) {
       setCreateError('Vui lòng nhập họ và tên cư dân')
       return
     }
-    if (!formData.identityCardNumber.trim()) {
+    if (createMode === 'new' && !payload.identityCardNumber.trim()) {
       setCreateError('Vui lòng nhập số CCCD/CMND')
       return
     }
-    if (!formData.phoneNumber.trim()) {
+    if (createMode === 'new' && !payload.phoneNumber.trim()) {
       setCreateError('Vui lòng nhập số điện thoại')
       return
     }
@@ -356,7 +391,7 @@ export function ResidentsPage({
 
     setSubmitting(true)
     try {
-      const res = await createResident(formData)
+      const res = await createResident(payload)
       setCreateSuccess(res.message || 'Thêm cư dân thành công!')
       
       // Select the apartment to inspect immediately
@@ -376,6 +411,17 @@ export function ResidentsPage({
       setSubmitting(false)
     }
   }
+
+  const normalizeResidentSearch = (value: string) => value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+  const residentAccountSearchTerm = normalizeResidentSearch(residentAccountSearch.trim())
+  const matchingResidentAccounts = residentAccounts.filter(account => {
+    return !residentAccountSearchTerm || [account.fullName, account.username, account.email, account.phone, account.apartmentCode, account.id]
+      .some(value => normalizeResidentSearch(value || '').includes(residentAccountSearchTerm))
+  })
 
   return (
     <>
@@ -1147,7 +1193,7 @@ export function ResidentsPage({
         <div className="modal-overlay" onClick={() => !submitting && setIsCreateOpen(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Thêm mới cư dân vào căn hộ</h2>
+              <h2>{createMode === 'existing' ? 'Gắn cư dân đã có vào căn hộ' : 'Thêm mới cư dân vào căn hộ'}</h2>
               <button
                 className="close-btn"
                 onClick={() => !submitting && setIsCreateOpen(false)}
@@ -1162,7 +1208,56 @@ export function ResidentsPage({
                 {createError && <div className="alert-box alert-error">{createError}</div>}
                 {createSuccess && <div className="alert-box alert-success">{createSuccess}</div>}
 
+                <div className="form-group full-width" style={{ marginBottom: '14px' }}>
+                  <label>Loại thao tác</label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button type="button" className={createMode === 'new' ? 'action-add-btn' : 'secondary-button'} onClick={() => setCreateMode('new')}>
+                      Tạo hồ sơ cư dân mới
+                    </button>
+                    <button type="button" className={createMode === 'existing' ? 'action-add-btn' : 'secondary-button'} onClick={() => setCreateMode('existing')}>
+                      Gắn tài khoản cư dân đã có
+                    </button>
+                  </div>
+                </div>
+
                 <div className="form-grid">
+                  {createMode === 'existing' ? (
+                    <>
+                      <div className="form-group full-width">
+                        <label>Tìm cư dân theo tên, tài khoản, số điện thoại hoặc căn hộ</label>
+                        <input
+                          type="search"
+                          value={residentAccountSearch}
+                          onChange={e => setResidentAccountSearch(e.target.value)}
+                          placeholder="Ví dụ: Ma Lý Hoàng Ân, 039..., email..."
+                        />
+                      </div>
+                      <div className="form-group full-width">
+                        <label>Chọn tài khoản cư dân <span>*</span></label>
+                        <select
+                          required
+                          value={selectedExistingResidentId}
+                          onChange={e => setSelectedExistingResidentId(e.target.value)}
+                        >
+                          <option value="">-- Chọn cư dân đã có --</option>
+                          {matchingResidentAccounts.map(account => (
+                            <option key={account.id} value={account.residentId}>
+                              {account.fullName} · {account.username} · {account.phone || account.email} · {account.apartmentCode}
+                            </option>
+                          ))}
+                        </select>
+                        {matchingResidentAccounts.length === 0 && (
+                          <small style={{ color: '#64748b' }}>Không tìm thấy tài khoản phù hợp.</small>
+                        )}
+                      </div>
+                      {residentAccounts.find(account => account.residentId === selectedExistingResidentId) && (
+                        <div className="form-group full-width" style={{ color: '#475569', fontSize: '12px' }}>
+                          Hồ sơ và tài khoản đăng nhập hiện có sẽ được giữ nguyên; thao tác này chỉ thêm liên kết hợp đồng với căn hộ được chọn.
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
                   <div className="form-group full-width">
                     <label>Họ và tên cư dân <span>*</span></label>
                     <input
@@ -1227,6 +1322,8 @@ export function ResidentsPage({
                       <option value="Khác">Khác</option>
                     </select>
                   </div>
+                    </>
+                  )}
 
                   <div className="form-group">
                     <label>Chọn Căn hộ <span>*</span></label>
@@ -1363,7 +1460,7 @@ export function ResidentsPage({
                   className="action-add-btn"
                   disabled={submitting}
                 >
-                  {submitting ? 'Đang lưu...' : 'Lưu cư dân mới'}
+                  {submitting ? 'Đang lưu...' : createMode === 'existing' ? 'Gắn cư dân vào căn hộ' : 'Lưu cư dân mới'}
                 </button>
               </div>
             </form>

@@ -28,6 +28,13 @@ import {
 } from '../../data/api'
 import '../../styles/roles.css'
 
+const normalizeSearchText = (value: string) => value
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/đ/g, 'd')
+  .replace(/Đ/g, 'D')
+  .toLowerCase()
+
 interface Props {
   query?: string
   actorAccountId?: string
@@ -87,6 +94,9 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
   const [accountSubTab, setAccountSubTab] = useState<'staff' | 'residents'>('staff')
   const [staffList, setStaffList] = useState<StaffAccountItem[]>([])
   const [residentList, setResidentList] = useState<ResidentAccountItem[]>([])
+  const [residentAccountSearch, setResidentAccountSearch] = useState('')
+  const [residentAccountStatusFilter, setResidentAccountStatusFilter] = useState<'all' | 'active' | 'locked'>('all')
+  const [residentAccountApartmentFilter, setResidentAccountApartmentFilter] = useState<'all' | 'linked' | 'unlinked'>('all')
   const [buildingsList, setBuildingsList] = useState<BuildingItem[]>([])
   const [rolesList, setRolesList] = useState<RbacRoleItem[]>(DEFAULT_ROLES)
   const [auditList, setAuditList] = useState<AuditTrailItem[]>([])
@@ -468,15 +478,20 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
       : true
   )
 
-  const filteredResidents = residentList.filter(r =>
-    query
-      ? r.username.toLowerCase().includes(query.toLowerCase()) ||
-        r.fullName.toLowerCase().includes(query.toLowerCase()) ||
-        r.email.toLowerCase().includes(query.toLowerCase()) ||
-        r.phone.toLowerCase().includes(query.toLowerCase()) ||
-        r.apartmentCode.toLowerCase().includes(query.toLowerCase())
-      : true
-  )
+  const externalResidentSearch = normalizeSearchText(query || '').trim()
+  const localResidentSearch = normalizeSearchText(residentAccountSearch).trim()
+  const filteredResidents = residentList.filter(r => {
+    const searchableValues = [r.id, r.residentId, r.username, r.fullName, r.email, r.phone, r.apartmentCode]
+      .map(value => normalizeSearchText(value || ''))
+    const matchesSearch = (!externalResidentSearch || searchableValues.some(value => value.includes(externalResidentSearch))) &&
+      (!localResidentSearch || searchableValues.some(value => value.includes(localResidentSearch)))
+    const matchesStatus = residentAccountStatusFilter === 'all' ||
+      (residentAccountStatusFilter === 'active' ? r.isActive : !r.isActive)
+    const unlinkedApartment = !r.apartmentCode || ['—', '-', ''].includes(r.apartmentCode.trim())
+    const matchesApartment = residentAccountApartmentFilter === 'all' ||
+      (residentAccountApartmentFilter === 'unlinked' ? unlinkedApartment : !unlinkedApartment)
+    return matchesSearch && matchesStatus && matchesApartment
+  })
 
   const filteredAudit = auditList.filter(a =>
     query
@@ -649,6 +664,30 @@ export function RolesPage({ query = '', actorAccountId, onPermissionsChanged, tr
               )}
             </div>
           </div>
+
+          {accountSubTab === 'residents' && (
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', padding: '12px 18px', background: '#fbfdff', borderBottom: '1px solid #e2e8f0' }}>
+              <input
+                type="search"
+                value={residentAccountSearch}
+                onChange={e => setResidentAccountSearch(e.target.value)}
+                placeholder="Tìm theo tên, tên đăng nhập, SĐT, email, căn hộ..."
+                aria-label="Tìm tài khoản cư dân"
+                style={{ flex: '1 1 280px', minWidth: '220px', padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '12px' }}
+              />
+              <select value={residentAccountStatusFilter} onChange={e => setResidentAccountStatusFilter(e.target.value as typeof residentAccountStatusFilter)} aria-label="Lọc trạng thái tài khoản" style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '12px' }}>
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">Đang hoạt động</option>
+                <option value="locked">Đã khóa</option>
+              </select>
+              <select value={residentAccountApartmentFilter} onChange={e => setResidentAccountApartmentFilter(e.target.value as typeof residentAccountApartmentFilter)} aria-label="Lọc theo căn hộ" style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '12px' }}>
+                <option value="all">Tất cả căn hộ</option>
+                <option value="linked">Đã gắn căn hộ</option>
+                <option value="unlinked">Chưa gắn căn hộ</option>
+              </select>
+              <span style={{ alignSelf: 'center', color: '#64748b', fontSize: '12px' }}>{filteredResidents.length}/{residentList.length} tài khoản</span>
+            </div>
+          )}
 
           {accountSubTab === 'staff' ? (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>

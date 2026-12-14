@@ -18,7 +18,7 @@ class CuDanCubit extends Cubit<CuDanState> {
         registerVehicleUseCase = registerVehicleUseCase ?? RegisterVehicleUseCase(ResidentRepository()),
         super(CuDanInitial());
 
-  Future<void> fetchResidentProfile({String residentId = 'Res1'}) async {
+  Future<void> fetchResidentProfile({required String residentId}) async {
     emit(CuDanLoading());
     try {
       final profile = await getResidentProfileUseCase.execute(residentId);

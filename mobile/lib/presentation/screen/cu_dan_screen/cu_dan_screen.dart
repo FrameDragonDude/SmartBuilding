@@ -14,12 +14,12 @@ import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
 
 class CuDanScreen extends StatefulWidget {
-  final String? residentId;
+  final String residentId;
   final int selectedApartmentIndex;
 
   const CuDanScreen({
     super.key,
-    this.residentId,
+    required this.residentId,
     this.selectedApartmentIndex = 0,
   });
 
@@ -350,7 +350,7 @@ class _CuDanScreenState extends State<CuDanScreen> {
                     await cubit.updateProfile(
                       residentId: info.id.isNotEmpty
                           ? info.id
-                          : (widget.residentId ?? 'Res1'),
+                          : widget.residentId,
                       fullName: nameController.text.trim(),
                       phoneNumber: phoneController.text.trim(),
                       email: emailController.text.trim(),
@@ -387,7 +387,7 @@ class _CuDanScreenState extends State<CuDanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentResId = widget.residentId ?? 'Res1';
+    final currentResId = widget.residentId;
     return BlocProvider(
       create: (context) =>
           CuDanCubit()..fetchResidentProfile(residentId: currentResId),
@@ -503,31 +503,32 @@ class _CuDanScreenState extends State<CuDanScreen> {
                       ResidentProfileCard(
                         name: info.fullName.isNotEmpty
                             ? info.fullName
-                            : 'Vũ Quốc Khánh',
-                        roleText:
-                            account?.roleName ?? 'Cư dân chính thức (Resident)',
+                            : 'Chưa cập nhật',
+                        roleText: account?.roleName ?? 'Cư dân',
                         residentId: info.id.isNotEmpty
                             ? info.id
-                            : (widget.residentId ?? 'Res7'),
+                            : widget.residentId,
                         apartmentInfo: contract != null
                             ? '${contract.apartmentNumber} • ${contract.area.toInt()}m²'
-                            : 'RB-0302 • 95m²',
+                            : 'Chưa gắn căn hộ',
                         apartmentSubtext: contract != null
                             ? '${contract.floorDescription} • ${contract.buildingName}'
-                            : 'Tầng 3 • Ruby Suites',
+                            : 'Chưa có thông tin căn hộ',
                         identityNumber: info.identityCardNumber.isNotEmpty
                             ? info.identityCardNumber
-                            : '079080004455',
-                        identitySubtext: '${info.gender} • ${info.dateOfBirth}',
+                            : '',
+                        identitySubtext: [info.gender, info.dateOfBirth]
+                            .where((value) => value.isNotEmpty)
+                            .join(' • '),
                         phoneNumber: info.phoneNumber,
                         email: (info.email != null && info.email!.isNotEmpty)
                             ? info.email!
-                            : (account?.email ?? 'khanh.vu@techcorp.vn'),
-                        username: account?.username ?? 'khanhvu',
+                            : (account?.email ?? ''),
+                        username: account?.username ?? '',
                         avatarUrl: (info.avatarUrl != null &&
                                 info.avatarUrl!.isNotEmpty)
                             ? info.avatarUrl!
-                            : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+                            : '',
                         onEditPressed: () {
                           _showEditProfileModal(context, info);
                         },
@@ -539,34 +540,26 @@ class _CuDanScreenState extends State<CuDanScreen> {
                       const SizedBox(height: 16),
 
                       // Selected apartment contract
-                      ResidenceContractCard(
-                        tenantRole: contract?.contractType ??
-                            'Cư dân chính thức (Owner)',
-                        contractCode: contract?.historyId ??
-                            'HD-${contract?.apartmentNumber ?? 'RB-0302'}-2024',
-                        statusText: contract?.isCurrent == true
-                            ? 'Đang hiệu lực (IsCurrent)'
-                            : 'Hết hiệu lực',
-                        startDate: contract?.startDate ?? '01/01/2024',
-                        durationText: contract?.contractType == 'Owner'
-                            ? 'Cam kết chống đầu cơ'
-                            : 'Hợp đồng dài hạn',
-                        endDate: contract?.endDate ?? 'Đang duy trì',
-                        fileName: contract?.contractFileUrl != null
-                            ? (contract!.contractFileUrl!
-                                    .startsWith('ANTI_SPECULATION:')
-                                ? (contract.contractFileUrl!.split('|').length >
-                                        1
-                                    ? contract.contractFileUrl!.split('|')[1]
-                                    : 'Phụ lục cam kết chống đầu cơ')
-                                : contract.contractFileUrl!.split('/').last)
-                            : 'Hợp đồng cư trú (${contract?.apartmentNumber ?? 'RB0302'}.pdf)',
-                      ),
-                      const SizedBox(height: 16),
-
-                      LegalDocumentsSection(documents: profile.documents),
-                      const SizedBox(height: 16),
-
+                      if (contract != null) ...[
+                        ResidenceContractCard(
+                          tenantRole: contract.contractType,
+                          contractCode: contract.historyId,
+                          statusText: contract.isCurrent ? 'Đang hiệu lực' : 'Hết hiệu lực',
+                          startDate: contract.startDate,
+                          durationText: contract.contractFileUrl
+                                      ?.startsWith('ANTI_SPECULATION:') ==
+                                  true
+                              ? 'Cam kết chống đầu cơ'
+                              : 'Chưa có thông tin thời hạn',
+                          endDate: contract.endDate ?? 'Đang duy trì',
+                          fileName: contract.contractFileUrl?.startsWith('ANTI_SPECULATION:') == true
+                              ? (contract.contractFileUrl!.split('|').length > 1
+                                  ? contract.contractFileUrl!.split('|')[1]
+                                  : 'Phụ lục cam kết chống đầu cơ')
+                              : (contract.contractFileUrl?.split('/').last ?? 'Chưa có tệp đính kèm'),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       // Resident vehicles and registration action
                       VehiclesParkingSection(
                         vehicles: profile.vehicles,

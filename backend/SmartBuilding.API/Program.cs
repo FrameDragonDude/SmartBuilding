@@ -736,11 +736,12 @@ app.MapPost("/api/residents", async (
     IResidentRepository repository,
     CancellationToken token) =>
 {
-    if (string.IsNullOrWhiteSpace(request.FullName))
+    var linkingExistingResident = !string.IsNullOrWhiteSpace(request.ResidentId);
+    if (!linkingExistingResident && string.IsNullOrWhiteSpace(request.FullName))
         return Results.BadRequest(new { message = "Họ và tên không được để trống" });
-    if (string.IsNullOrWhiteSpace(request.IdentityCardNumber))
+    if (!linkingExistingResident && string.IsNullOrWhiteSpace(request.IdentityCardNumber))
         return Results.BadRequest(new { message = "Số CCCD/CMND không được để trống" });
-    if (string.IsNullOrWhiteSpace(request.PhoneNumber))
+    if (!linkingExistingResident && string.IsNullOrWhiteSpace(request.PhoneNumber))
         return Results.BadRequest(new { message = "Số điện thoại không được để trống" });
     if (string.IsNullOrWhiteSpace(request.ApartmentId))
         return Results.BadRequest(new { message = "Vui lòng chọn căn hộ" });
@@ -753,6 +754,13 @@ app.MapPost("/api/residents", async (
     catch (InvalidOperationException ex)
     {
         return Results.BadRequest(new { message = ex.Message });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        return Results.Conflict(new
+        {
+            message = "Số điện thoại hoặc CCCD đã thuộc hồ sơ cư dân khác. Hãy chọn hồ sơ cư dân đã có để gắn vào căn hộ, không tạo hồ sơ trùng."
+        });
     }
     catch (Exception ex)
     {
@@ -1332,15 +1340,16 @@ app.MapPost("/api/auth/forgot-password", async (
     await connection.OpenAsync(token);
 
     const string findSql = """
-        SELECT a.Id, a.Username, a.Email
+        SELECT a.Id, a.Username, COALESCE(NULLIF(a.Email, ''), r.Email) AS Email
         FROM Accounts a
         LEFT JOIN Residents r ON r.Id = a.ResidentId
-        WHERE (a.Username = @input OR a.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1
+        WHERE (a.Username = @input OR a.Email = @input OR r.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1
         LIMIT 1;
         """;
 
     string? accountId = null;
     string? username = null;
+    string? email = null;
     await using (var cmd = new MySqlConnector.MySqlCommand(findSql, connection))
     {
         cmd.Parameters.AddWithValue("@input", input);
@@ -1349,6 +1358,7 @@ app.MapPost("/api/auth/forgot-password", async (
         {
             accountId = reader.GetString("Id");
             username = reader.GetString("Username");
+            email = reader.IsDBNull(reader.GetOrdinal("Email")) ? null : reader.GetString("Email");
         }
     }
 
@@ -1357,13 +1367,28 @@ app.MapPost("/api/auth/forgot-password", async (
         return Results.NotFound(new { message = "Không tìm thấy tài khoản khớp với thông tin đã nhập!" });
     }
 
+    if (string.IsNullOrWhiteSpace(email))
+    {
+        return Results.Conflict(new { message = "Tài khoản chưa có địa chỉ email để nhận mã OTP. Vui lòng liên hệ Ban quản lý cập nhật email." });
+    }
+
     var otp = Random.Shared.Next(100000, 999999).ToString();
+    var (sent, note) = await SendSmtpEmailAsync(
+        config,
+        email,
+        "Mã OTP đặt lại mật khẩu SmartBuilding",
+        $"Xin chào {username},\n\nMã OTP đặt lại mật khẩu của bạn là: {otp}\nMã có hiệu lực trong 5 phút. Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.\n\nBan quản lý SmartBuilding",
+        token);
+    if (!sent)
+    {
+        return Results.Problem(detail: note, statusCode: 502, title: "Không gửi được email OTP");
+    }
+
     otpStore[input] = (otp, DateTime.UtcNow.AddMinutes(5));
 
     return Results.Ok(new
     {
-        message = $"Đã gửi mã OTP khôi phục cho tài khoản '{username}' (hiệu lực 5 phút)!",
-        otpPreview = otp
+        message = "Mã OTP đã được gửi đến email đăng ký của bạn. Mã có hiệu lực trong 5 phút."
     });
 });
 
@@ -1393,7 +1418,7 @@ app.MapPost("/api/auth/reset-password", async (
         UPDATE Accounts a
         LEFT JOIN Residents r ON r.Id = a.ResidentId
         SET a.PasswordHash = @hash
-        WHERE (a.Username = @input OR a.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1;
+        WHERE (a.Username = @input OR a.Email = @input OR r.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1;
         """;
 
     int rows;
@@ -2060,7 +2085,38 @@ app.MapPost("/api/viewing-requests", async (
     cmd.Parameters.AddWithValue("@note", (req.Note ?? "").Trim());
     await cmd.ExecuteNonQueryAsync(token);
 
-    return Results.Ok(new { id, message = "Đăng ký tham quan & xem nhà mẫu thành công! Tư vấn viên SmartBuilding sẽ liên hệ với bạn sớm nhất." });
+    var hasContactEmail = !string.IsNullOrWhiteSpace(req.Email);
+    var emailSent = false;
+    if (hasContactEmail)
+    {
+        var preferredDateText = string.IsNullOrWhiteSpace(req.PreferredDate)
+            ? "Chưa chọn ngày xem"
+            : req.PreferredDate.Trim();
+        var apartmentText = string.IsNullOrWhiteSpace(req.ApartmentNumber)
+            ? "Chưa chọn căn hộ cụ thể"
+            : req.ApartmentNumber.Trim();
+        var buildingText = string.IsNullOrWhiteSpace(req.BuildingId) || req.BuildingId == "All"
+            ? "SmartBuilding"
+            : req.BuildingId.Trim();
+        var (sent, note) = await SendSmtpEmailAsync(
+            config,
+            req.Email.Trim(),
+            "SmartBuilding đã nhận đăng ký tham quan nhà mẫu",
+            $"Xin chào {req.FullName.Trim()},\n\nSmartBuilding đã nhận được yêu cầu đăng ký tham quan của bạn.\n- Mã yêu cầu: {id}\n- Tòa nhà: {buildingText}\n- Căn hộ: {apartmentText}\n- Ngày dự kiến: {preferredDateText}\n\nTư vấn viên sẽ liên hệ với bạn để xác nhận lịch hẹn.\n\nBan quản lý SmartBuilding",
+            token);
+        emailSent = sent;
+        if (!sent)
+        {
+            Console.Error.WriteLine($"Không gửi được email xác nhận yêu cầu xem nhà {id}: {note}");
+        }
+    }
+
+    var message = emailSent
+        ? "Đăng ký tham quan thành công! Email xác nhận đã được gửi; tư vấn viên sẽ liên hệ để chốt lịch."
+        : hasContactEmail
+            ? "Đăng ký tham quan đã được lưu nhưng email xác nhận chưa gửi được. Tư vấn viên vẫn sẽ liên hệ với bạn."
+            : "Đăng ký tham quan thành công! Tư vấn viên sẽ liên hệ với bạn sớm nhất.";
+    return Results.Ok(new { id, message, emailSent });
 });
 
 app.MapPut("/api/viewing-requests/{id}/status", async (

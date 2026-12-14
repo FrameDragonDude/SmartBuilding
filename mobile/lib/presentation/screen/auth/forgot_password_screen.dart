@@ -21,7 +21,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _otpRequested = false;
   bool _isLoading = false;
   bool _isPasswordVisible = false;
-  String? _debugOtp;
 
   @override
   void dispose() {
@@ -71,7 +70,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       setState(() {
         _otpRequested = true;
-        _debugOtp = result['debugOtp'] as String?;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -181,7 +179,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Nhập email hoặc số điện thoại đã đăng ký để nhận mã OTP.',
+                    'Nhập email hoặc số điện thoại đã đăng ký. Mã OTP sẽ được gửi đến email của tài khoản.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textSecondary),
                   ),
@@ -209,7 +207,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                             ? null
                             : () => setState(() {
                                   _otpRequested = false;
-                                  _debugOtp = null;
                                 }),
                         child: const Text('Đổi email / số điện thoại'),
                       ),
@@ -277,21 +274,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         ],
                       ),
                     ),
-                    if (_debugOtp != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.electricOrangeBg,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          'OTP môi trường phát triển: $_debugOtp',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.textPrimary),
-                        ),
-                      ),
-                    ],
                   ],
                   const SizedBox(height: 20),
                   ElevatedButton(

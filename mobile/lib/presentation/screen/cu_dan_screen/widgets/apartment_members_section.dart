@@ -17,37 +17,9 @@ class ApartmentMembersSection extends StatefulWidget {
 class _ApartmentMembersSectionState extends State<ApartmentMembersSection> {
   bool _isExpanded = false;
 
-  List<ApartmentMemberModel> get _displayMembers {
-    if (widget.members.isNotEmpty) {
-      return widget.members;
-    }
-
-    // Default fallback members if list is empty
-    return [
-      ApartmentMemberModel(
-        id: 'Mem1',
-        fullName: 'Trần Bích Thủy',
-        relationship: 'Vợ (Thành viên gia đình)',
-        phoneNumber: '0988776655',
-        identityCardNumber: '079198005544',
-        verificationStatus: 'Đã xác minh CCCD',
-        avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-      ),
-      ApartmentMemberModel(
-        id: 'Mem2',
-        fullName: 'Vũ Quốc Bảo',
-        relationship: 'Con (Thành viên gia đình)',
-        phoneNumber: '0912334455',
-        identityCardNumber: '079204001122',
-        verificationStatus: 'Đã xác minh CCCD',
-        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-      ),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
-    final list = _displayMembers;
+    final list = widget.members;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,6 +82,12 @@ class _ApartmentMembersSectionState extends State<ApartmentMembersSection> {
         const SizedBox(height: 8),
 
         if (_isExpanded) ...[
+          if (list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Chưa có thành viên nào được ghi nhận cho căn hộ này.'),
+            )
+          else
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -187,9 +165,8 @@ class _ApartmentMembersSectionState extends State<ApartmentMembersSection> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (member.verificationStatus.isNotEmpty) ...[
                     const SizedBox(width: 6),
-
-                    // Verification Badge
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
@@ -216,12 +193,13 @@ class _ApartmentMembersSectionState extends State<ApartmentMembersSection> {
                         ],
                       ),
                     ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 4),
 
                 // Relationship Tag
-                Text(
+                if (member.relationship.isNotEmpty) Text(
                   member.relationship,
                   style: const TextStyle(
                     fontSize: 12,

@@ -56,7 +56,7 @@ class AuthRemoteDataSourceImpl implements IAuthRemoteDataSource {
     try {
       final response = await apiClient.dio.post(
         ApiUrls.requestPasswordReset,
-        data: {'contact': contact},
+        data: {'identifier': contact},
       );
       return Map<String, dynamic>.from(response.data as Map);
     } on DioException catch (e) {
@@ -80,7 +80,7 @@ class AuthRemoteDataSourceImpl implements IAuthRemoteDataSource {
       final response = await apiClient.dio.post(
         ApiUrls.confirmPasswordReset,
         data: {
-          'contact': contact,
+          'identifier': contact,
           'otp': otp,
           'newPassword': newPassword,
         },

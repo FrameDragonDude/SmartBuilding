@@ -76,10 +76,10 @@ class ApartmentMemberModel {
     return ApartmentMemberModel(
       id: json['id'] ?? '',
       fullName: json['fullName'] ?? '',
-      relationship: json['relationship'] ?? 'Thành viên gia đình',
+      relationship: json['relationship'] ?? '',
       phoneNumber: json['phoneNumber'] ?? '',
       identityCardNumber: json['identityCardNumber'] ?? '',
-      verificationStatus: json['verificationStatus'] ?? 'Đã xác minh CCCD',
+      verificationStatus: json['verificationStatus'] ?? '',
       avatarUrl: json['avatarUrl'],
     );
   }
@@ -116,7 +116,7 @@ class ResidentProfileInfoModel {
       phoneNumber: json['phoneNumber'] ?? '',
       email: json['email'],
       dateOfBirth: json['dateOfBirth'] ?? '',
-      gender: json['gender'] ?? 'Nam',
+      gender: json['gender'] ?? '',
       avatarUrl: json['avatarUrl'],
       createdAt: json['createdAt'] ?? '',
     );

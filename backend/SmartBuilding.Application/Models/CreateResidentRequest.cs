@@ -13,4 +13,5 @@ public sealed record CreateResidentRequest(
     bool AntiSpeculationCommitted = false,
     int HoldingMonths = 24,
     string? ContractNote = null,
-    string? ContractFileUrl = null);
+    string? ContractFileUrl = null,
+    string? ResidentId = null);

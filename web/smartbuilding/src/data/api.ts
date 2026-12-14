@@ -147,6 +147,7 @@ export type ApartmentOption = {
 }
 
 export type CreateResidentPayload = {
+  residentId?: string
   fullName: string
   identityCardNumber: string
   phoneNumber: string

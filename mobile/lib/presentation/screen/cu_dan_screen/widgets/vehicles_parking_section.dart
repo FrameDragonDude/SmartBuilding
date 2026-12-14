@@ -63,7 +63,7 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${vehicleList.isNotEmpty ? vehicleList.length : 2} xe',
+                    '${vehicleList.length} phương tiện',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -103,9 +103,13 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                 final brandTitle = (v.brand != null && v.brand!.isNotEmpty)
                     ? '${v.vehicleType} ${v.brand}'
                     : '${v.vehicleType} đăng ký';
-                final slotLoc = (v.slotCode != null && v.slotCode!.isNotEmpty)
-                    ? 'Vị trí: Bãi ${v.basementLevel ?? "B1"} - Ô ${v.slotCode}'
-                    : 'Bãi xe cư dân tự do';
+                final hasSlot = v.slotCode != null && v.slotCode!.isNotEmpty;
+                final basementLabel = v.basementLevel?.isNotEmpty == true
+                    ? 'Bãi ${v.basementLevel} - '
+                    : '';
+                final slotLoc = hasSlot
+                    ? 'Vị trí: $basementLabelÔ ${v.slotCode}'
+                    : 'Chưa được phân ô đỗ';
 
                 return _buildVehicleCard(
                   title: brandTitle,
@@ -118,28 +122,11 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                 );
               },
             )
-          else ...[
-            // Default mock vehicles if list is empty
-            _buildVehicleCard(
-              title: 'Ô tô Mercedes-Benz C200',
-              licensePlate: '51H-987.65',
-              rfidCard: 'RFID-CAR-90812',
-              slotLocation: 'Vị trí: Bãi B1 - Ô B1-042 (Cố định)',
-              vehicleType: 'Ô TÔ',
-              isActive: true,
-              icon: Icons.directions_car_rounded,
+          else
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Chưa có phương tiện nào được đăng ký cho tài khoản này.'),
             ),
-            const SizedBox(height: 12),
-            _buildVehicleCard(
-              title: 'Xe máy Honda SH 150i',
-              licensePlate: '59P2-456.78',
-              rfidCard: 'RFID-MOTO-33412',
-              slotLocation: 'Vị trí: Bãi M1 - Cư dân tự do',
-              vehicleType: 'XE MÁY',
-              isActive: true,
-              icon: Icons.two_wheeler_rounded,
-            ),
-          ],
           const SizedBox(height: 14),
 
           // Add New Vehicle Button

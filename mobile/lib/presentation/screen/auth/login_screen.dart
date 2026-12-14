@@ -65,7 +65,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         backgroundColor: AppColors.tertiary,
                       ),
                     );
-                    final residentId = state.user.residentId ?? 'Res1';
+                    final residentId = state.user.residentId;
+                    if (residentId == null || residentId.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Tài khoản chưa được liên kết với hồ sơ cư dân. Vui lòng liên hệ Ban quản lý.'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                      return;
+                    }
                     if (_rememberMe) {
                       await AuthSession.save(
                         residentId: residentId,

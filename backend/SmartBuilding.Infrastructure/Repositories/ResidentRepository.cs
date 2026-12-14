@@ -343,11 +343,24 @@ public sealed class ResidentRepository(MySqlConnectionFactory connectionFactory)
 
         try
         {
-            // Check if resident already exists by CCCD
             string residentId;
-            const string checkSql = "SELECT Id FROM Residents WHERE IdentityCardNumber = @CCCD LIMIT 1;";
-            await using (var checkCmd = new MySqlCommand(checkSql, connection, transaction))
+            if (!string.IsNullOrWhiteSpace(request.ResidentId))
             {
+                const string existingResidentSql = "SELECT Id FROM Residents WHERE Id = @ResidentId LIMIT 1;";
+                await using var existingResidentCmd = new MySqlCommand(existingResidentSql, connection, transaction);
+                existingResidentCmd.Parameters.AddWithValue("@ResidentId", request.ResidentId.Trim());
+                var existingResidentId = await existingResidentCmd.ExecuteScalarAsync(cancellationToken);
+                if (existingResidentId is null or DBNull)
+                {
+                    throw new InvalidOperationException("Không tìm thấy hồ sơ cư dân đã chọn.");
+                }
+                residentId = existingResidentId.ToString()!;
+            }
+            else
+            {
+                // Use the CCCD to reuse a matching profile or create a new one.
+                const string checkSql = "SELECT Id FROM Residents WHERE IdentityCardNumber = @CCCD LIMIT 1;";
+                await using var checkCmd = new MySqlCommand(checkSql, connection, transaction);
                 checkCmd.Parameters.AddWithValue("@CCCD", request.IdentityCardNumber.Trim());
                 var existingId = await checkCmd.ExecuteScalarAsync(cancellationToken);
                 if (existingId != null && existingId != DBNull.Value)

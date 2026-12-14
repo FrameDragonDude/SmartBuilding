@@ -2,8 +2,8 @@ class ApiUrls {
   // Auth Endpoints
   static const String login = '/auth/login';
   static const String register = '/auth/register';
-  static const String requestPasswordReset = '/auth/password-reset/request';
-  static const String confirmPasswordReset = '/auth/password-reset/confirm';
+  static const String requestPasswordReset = '/auth/forgot-password';
+  static const String confirmPasswordReset = '/auth/reset-password';
 
   // Amenities & Booking Endpoints
   static const String amenities = '/amenities';
