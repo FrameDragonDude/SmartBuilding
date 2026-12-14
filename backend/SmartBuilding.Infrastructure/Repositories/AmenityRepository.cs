@@ -62,6 +62,17 @@ public class AmenityRepository : IAmenityRepository
         await using var connection = _connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
 
+        const string expireSql = """
+            UPDATE AmenityBookings
+            SET Status = 'Cancelled'
+            WHERE Status = 'Confirmed'
+              AND EndTime < NOW(6);
+            """;
+        await using (var expireCmd = new MySqlCommand(expireSql, connection))
+        {
+            await expireCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         var list = new List<AmenityBookingDto>();
 
         const string sql = """

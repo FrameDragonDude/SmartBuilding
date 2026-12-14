@@ -261,6 +261,16 @@ class TienIchScreen extends StatelessWidget {
               final activeTab = state.activeTab;
               final amenities = state.amenities;
               final myBookings = state.myBookings;
+              final filteredBookings = myBookings.where((booking) {
+                switch (state.bookingHistoryFilter) {
+                  case BookingHistoryFilter.active:
+                    return booking.status.toLowerCase() == 'confirmed';
+                  case BookingHistoryFilter.cancelled:
+                    return booking.status.toLowerCase() == 'cancelled';
+                  case BookingHistoryFilter.all:
+                    return true;
+                }
+              }).toList();
 
               return RefreshIndicator(
                 onRefresh: () async {
@@ -552,6 +562,36 @@ class TienIchScreen extends StatelessWidget {
 
                       // TAB 1: MY BOOKINGS
                       if (activeTab == 1) ...[
+                        Wrap(
+                          spacing: 8,
+                          children: BookingHistoryFilter.values.map((filter) {
+                            final label = switch (filter) {
+                              BookingHistoryFilter.all => 'Tất cả',
+                              BookingHistoryFilter.active => 'Còn hiệu lực',
+                              BookingHistoryFilter.cancelled => 'Đã hủy',
+                            };
+                            return ChoiceChip(
+                              label: Text(label),
+                              selected: state.bookingHistoryFilter == filter,
+                              onSelected: (_) => context
+                                  .read<TienIchCubit>()
+                                  .changeBookingHistoryFilter(filter),
+                              selectedColor: AppColors.lightBlueContainer,
+                              labelStyle: TextStyle(
+                                color: state.bookingHistoryFilter == filter
+                                    ? AppColors.secondary
+                                    : AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              side: BorderSide(
+                                color: state.bookingHistoryFilter == filter
+                                    ? AppColors.secondary
+                                    : AppColors.cardBorder,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 8),
                         if (myBookings.isEmpty)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 40),
@@ -559,15 +599,27 @@ class TienIchScreen extends StatelessWidget {
                                 child:
                                     Text('Bạn chưa có lịch đặt tiện ích nào')),
                           )
+                        else if (filteredBookings.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: Text(
+                                state.bookingHistoryFilter ==
+                                        BookingHistoryFilter.active
+                                    ? 'Không có lịch còn hiệu lực'
+                                    : 'Không có lịch đã hủy',
+                              ),
+                            ),
+                          )
                         else
                           ListView.separated(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
-                            itemCount: myBookings.length,
+                            itemCount: filteredBookings.length,
                             separatorBuilder: (context, index) =>
                                 const SizedBox(height: 14),
                             itemBuilder: (context, index) {
-                              final b = myBookings[index];
+                              final b = filteredBookings[index];
                               final isConfirmed = b.status == 'Confirmed';
                               final isCancelled =
                                   b.status.toLowerCase() == 'cancelled';

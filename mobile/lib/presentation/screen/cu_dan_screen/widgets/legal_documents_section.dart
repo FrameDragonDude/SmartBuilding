@@ -68,6 +68,7 @@ class LegalDocumentsSection extends StatefulWidget {
 
 class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
   late List<LegalDocItemData> _docs;
+  bool _isExpanded = true;
 
   @override
   void initState() {
@@ -840,125 +841,113 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Section Title Row
-        Row(
-          children: [
-            const Icon(
-              Icons.folder_outlined,
-              color: AppColors.secondary,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'Hồ sơ Pháp lý',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Number Pill
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.secondary,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${_docs.length}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+        InkWell(
+          onTap: () {
+            setState(() {
+              _isExpanded = !_isExpanded;
+            });
+          },
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.folder_outlined,
+                  color: AppColors.secondary,
+                  size: 20,
                 ),
-              ),
-            ),
-            const Spacer(),
+                const SizedBox(width: 8),
+                const Text(
+                  'Hồ sơ Pháp lý',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(width: 8),
 
-            // Top Upload Link
-            InkWell(
-              onTap: () {
+                // Number Pill
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.secondary,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${_docs.length}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Icon(
+                  _isExpanded
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_right_rounded,
+                  color: AppColors.textSecondary,
+                  size: 24,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        if (_isExpanded) ...[
+          // Document Cards List
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _docs.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final item = _docs[index];
+              return _buildDocCard(item, index);
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // Black Upload Button
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () {
                 if (widget.onUploadNew != null) {
                   widget.onUploadNew!();
                 } else {
                   _showUploadDocModal();
                 }
               },
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Row(
-                  children: const [
-                    Icon(
-                      Icons.upload_file_outlined,
-                      size: 16,
-                      color: AppColors.secondary,
-                    ),
-                    SizedBox(width: 4),
-                    Text(
-                      'Tải lên mới',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.secondary,
-                      ),
-                    ),
-                  ],
+              icon: const Icon(
+                Icons.upload_file_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+              label: const Text(
+                'Tải lên giấy tờ mới (Upload Document)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // Document Cards List
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _docs.length,
-          separatorBuilder: (context, index) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final item = _docs[index];
-            return _buildDocCard(item, index);
-          },
-        ),
-        const SizedBox(height: 14),
-
-        // Black Upload Button
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: () {
-              if (widget.onUploadNew != null) {
-                widget.onUploadNew!();
-              } else {
-                _showUploadDocModal();
-              }
-            },
-            icon: const Icon(
-              Icons.upload_file_rounded,
-              color: Colors.white,
-              size: 18,
-            ),
-            label: const Text(
-              'Tải lên giấy tờ mới (Upload Document)',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
           ),
-        ),
+        ],
       ],
     );
   }

@@ -26,6 +26,7 @@ class ApiUrls {
   // Resident Endpoints
   static String residentProfile(String residentId) => '/residents/$residentId/profile';
   static const String registerVehicle = '/residents/register-vehicle';
+  static const String uploadVehicleImage = '/upload?folder=vehicles';
 
   // Home & Notification Endpoints
   static const String homeData = '/home';

@@ -23,6 +23,7 @@ class TienIchCubit extends Cubit<TienIchState> {
         super(TienIchInitial());
 
   String? _currentApartmentId;
+  BookingHistoryFilter _bookingHistoryFilter = BookingHistoryFilter.all;
 
   Future<void> fetchAmenitiesData({String residentId = 'Res1', String? apartmentId, int targetTab = 0}) async {
     _currentApartmentId = apartmentId ?? _currentApartmentId;
@@ -34,9 +35,21 @@ class TienIchCubit extends Cubit<TienIchState> {
         residentId: residentId,
         apartmentId: _currentApartmentId,
       );
-      emit(TienIchLoaded(amenities: amenities, myBookings: myBookings, activeTab: currentTab));
+      emit(TienIchLoaded(
+        amenities: amenities,
+        myBookings: myBookings,
+        activeTab: currentTab,
+        bookingHistoryFilter: _bookingHistoryFilter,
+      ));
     } catch (e) {
       emit(TienIchError(e.toString().replaceAll('Exception: ', '')));
+    }
+  }
+
+  void changeBookingHistoryFilter(BookingHistoryFilter filter) {
+    _bookingHistoryFilter = filter;
+    if (state is TienIchLoaded) {
+      emit((state as TienIchLoaded).copyWith(bookingHistoryFilter: filter));
     }
   }
 

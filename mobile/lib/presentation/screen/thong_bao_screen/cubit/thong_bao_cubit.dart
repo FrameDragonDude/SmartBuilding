@@ -42,9 +42,10 @@ class ThongBaoCubit extends Cubit<ThongBaoState> {
             .map((item) => NotificationModel.fromJson(item))
             .toList();
       }
-    } catch (_) {}
-
-
+    } catch (e) {
+      emit(ThongBaoError(e.toString().replaceAll('Exception: ', '')));
+      return;
+    }
 
     // Apply persisted read states from SharedPreferences
     final list = rawList.map((item) {

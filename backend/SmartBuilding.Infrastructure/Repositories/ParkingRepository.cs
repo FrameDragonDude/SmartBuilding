@@ -169,9 +169,18 @@ public sealed class ParkingRepository(MySqlConnectionFactory connectionFactory) 
         try
         {
             var vehicleId = "VH-" + Guid.NewGuid().ToString("N")[..8];
+            var rfidCardCode = string.IsNullOrWhiteSpace(request.RfidCardCode)
+                ? $"RFID-{Guid.NewGuid():N}"
+                : request.RfidCardCode.Trim();
             const string insertVehicleSql = """
-                INSERT INTO Vehicles (Id, ResidentId, ApartmentId, VehicleType, LicensePlate, RfidCardCode, Brand, IsActive, RegisteredAt)
-                VALUES (@Id, @ResidentId, @ApartmentId, @VehicleType, @LicensePlate, @RfidCardCode, @Brand, 1, NOW(6));
+                INSERT INTO Vehicles (
+                    Id, ResidentId, ApartmentId, VehicleType, LicensePlate, RfidCardCode,
+                    Brand, RegistrationPaperUrl, VehicleImageUrl, IsActive, RegisteredAt
+                )
+                VALUES (
+                    @Id, @ResidentId, @ApartmentId, @VehicleType, @LicensePlate, @RfidCardCode,
+                    @Brand, @RegistrationPaperUrl, @VehicleImageUrl, 1, NOW(6)
+                );
                 """;
             await using (var cmd = new MySqlCommand(insertVehicleSql, connection, tx))
             {
@@ -180,8 +189,10 @@ public sealed class ParkingRepository(MySqlConnectionFactory connectionFactory) 
                 cmd.Parameters.AddWithValue("@ApartmentId", request.ApartmentId);
                 cmd.Parameters.AddWithValue("@VehicleType", request.VehicleType);
                 cmd.Parameters.AddWithValue("@LicensePlate", request.LicensePlate.Trim());
-                cmd.Parameters.AddWithValue("@RfidCardCode", request.RfidCardCode.Trim());
+                cmd.Parameters.AddWithValue("@RfidCardCode", rfidCardCode);
                 cmd.Parameters.AddWithValue("@Brand", (object?)request.Brand?.Trim() ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@RegistrationPaperUrl", (object?)request.RegistrationPaperUrl ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@VehicleImageUrl", (object?)request.VehicleImageUrl ?? DBNull.Value);
                 await cmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
@@ -189,10 +200,25 @@ public sealed class ParkingRepository(MySqlConnectionFactory connectionFactory) 
             if (string.IsNullOrWhiteSpace(targetSlotId))
             {
                 var mappedSlotType = request.VehicleType == "Car" ? "Car" : "Motorbike";
-                const string findSlotSql = "SELECT Id FROM ParkingSlots WHERE SlotType = @SlotType AND IsOccupied = 0 LIMIT 1;";
+                const string findSlotSql = """
+                    SELECT ps.Id
+                    FROM ParkingSlots ps
+                    WHERE ps.SlotType = @SlotType
+                      AND ps.IsOccupied = 0
+                      AND ps.BuildingId = (
+                          SELECT f.BuildingId
+                          FROM Apartments a
+                          JOIN Floors f ON f.Id = a.FloorId
+                          WHERE a.Id = @ApartmentId
+                      )
+                    ORDER BY ps.SlotCode
+                    LIMIT 1
+                    FOR UPDATE;
+                    """;
                 await using (var findCmd = new MySqlCommand(findSlotSql, connection, tx))
                 {
                     findCmd.Parameters.AddWithValue("@SlotType", mappedSlotType);
+                    findCmd.Parameters.AddWithValue("@ApartmentId", request.ApartmentId);
                     var found = await findCmd.ExecuteScalarAsync(cancellationToken);
                     if (found != null && found != DBNull.Value)
                     {
@@ -203,12 +229,19 @@ public sealed class ParkingRepository(MySqlConnectionFactory connectionFactory) 
 
             if (!string.IsNullOrWhiteSpace(targetSlotId))
             {
-                const string updateSlotSql = "UPDATE ParkingSlots SET VehicleId = @VehicleId, IsOccupied = 1 WHERE Id = @SlotId;";
+                const string updateSlotSql = """
+                    UPDATE ParkingSlots
+                    SET VehicleId = @VehicleId, IsOccupied = 1
+                    WHERE Id = @SlotId AND IsOccupied = 0;
+                    """;
                 await using (var updateCmd = new MySqlCommand(updateSlotSql, connection, tx))
                 {
                     updateCmd.Parameters.AddWithValue("@VehicleId", vehicleId);
                     updateCmd.Parameters.AddWithValue("@SlotId", targetSlotId);
-                    await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+                    if (await updateCmd.ExecuteNonQueryAsync(cancellationToken) != 1)
+                    {
+                        throw new InvalidOperationException("Vị trí đỗ xe không còn trống.");
+                    }
                 }
             }
 

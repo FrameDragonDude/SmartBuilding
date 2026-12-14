@@ -38,7 +38,7 @@ public class HomeRepository : IHomeRepository
                 a.Area,
                 ah.ContractType,
                 DATE_FORMAT(ah.StartDate, '%d/%m/%Y') AS StartDate,
-                DATE_FORMAT(IFNULL(ah.EndDate, DATE_ADD(ah.StartDate, INTERVAL 3 YEAR)), '%d/%m/%Y') AS EndDate
+                COALESCE(DATE_FORMAT(ah.EndDate, '%d/%m/%Y'), '') AS EndDate
             FROM Residents r
             JOIN ApartmentHistories ah ON ah.ResidentId = r.Id AND ah.IsCurrent = 1
             JOIN Apartments a ON a.Id = ah.ApartmentId

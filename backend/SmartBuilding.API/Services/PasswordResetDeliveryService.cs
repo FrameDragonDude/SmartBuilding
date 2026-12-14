@@ -29,32 +29,29 @@ public sealed class PasswordResetDeliveryService(
 
     private async Task<bool> SendEmailAsync(string destination, string code, CancellationToken cancellationToken)
     {
-        var settings = configuration.GetSection("PasswordReset:Email");
-        var host = settings["SmtpHost"];
-        var sender = settings["From"];
-        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(sender))
+        var host = configuration["Smtp:Host"] ?? "smtp.gmail.com";
+        var username = configuration["Smtp:Username"];
+        var password = configuration["Smtp:Password"];
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
             return false;
         }
 
-        var port = settings.GetValue<int?>("Port") ?? 587;
-        using var message = new MailMessage(sender, destination)
+        var port = configuration.GetValue<int?>("Smtp:Port") ?? 587;
+        var fromName = configuration["Smtp:FromName"] ?? "SmartBuilding BQL";
+        using var message = new MailMessage
         {
+            From = new MailAddress(username, fromName),
             Subject = "Mã OTP đặt lại mật khẩu Smart Building",
             Body = $"Mã OTP của bạn là {code}. Mã có hiệu lực trong 5 phút. Không chia sẻ mã này với bất kỳ ai.",
             IsBodyHtml = false
         };
+        message.To.Add(destination);
         using var client = new SmtpClient(host, port)
         {
-            EnableSsl = settings.GetValue("EnableSsl", true)
+            EnableSsl = true,
+            Credentials = new NetworkCredential(username, password)
         };
-
-        var username = settings["Username"];
-        var password = settings["Password"];
-        if (!string.IsNullOrWhiteSpace(username))
-        {
-            client.Credentials = new NetworkCredential(username, password);
-        }
 
         await client.SendMailAsync(message, cancellationToken);
         return true;

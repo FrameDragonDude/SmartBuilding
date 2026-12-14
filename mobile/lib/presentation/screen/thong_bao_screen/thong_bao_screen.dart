@@ -94,7 +94,9 @@ class ThongBaoScreen extends StatelessWidget {
                           Text(state.message, style: const TextStyle(color: Colors.red)),
                           const SizedBox(height: 16),
                           ElevatedButton(
-                            onPressed: () => context.read<ThongBaoCubit>().fetchNotifications(),
+                            onPressed: () => context
+                                .read<ThongBaoCubit>()
+                                .fetchNotifications(residentId: residentId),
                             child: const Text('Thử lại'),
                           ),
                         ],
@@ -105,7 +107,9 @@ class ThongBaoScreen extends StatelessWidget {
 
                     return RefreshIndicator(
                       onRefresh: () async {
-                        await context.read<ThongBaoCubit>().fetchNotifications();
+                        await context
+                            .read<ThongBaoCubit>()
+                            .fetchNotifications(residentId: residentId);
                       },
                       child: SingleChildScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),

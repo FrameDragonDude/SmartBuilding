@@ -853,23 +853,61 @@ app.MapPost("/api/residents/register-vehicle", async (
 {
     if (string.IsNullOrWhiteSpace(request.ResidentId))
         return Results.BadRequest(new { message = "Vui lòng chọn cư dân" });
+    if (request.VehicleType is not ("Car" or "Motorbike" or "ElectricBicycle"))
+        return Results.BadRequest(new { message = "Loại phương tiện không hợp lệ" });
     if (string.IsNullOrWhiteSpace(request.LicensePlate))
         return Results.BadRequest(new { message = "Biển số xe không được để trống" });
-    if (string.IsNullOrWhiteSpace(request.RfidCardCode))
-        return Results.BadRequest(new { message = "Mã thẻ RFID không được để trống" });
 
-    var req = request;
-    if (string.IsNullOrWhiteSpace(req.ApartmentId))
+    var licensePlate = System.Text.RegularExpressions.Regex.Replace(
+        request.LicensePlate.Trim().ToUpperInvariant(),
+        @"\s+",
+        string.Empty);
+    if (licensePlate.Length > 20 ||
+        !System.Text.RegularExpressions.Regex.IsMatch(
+            licensePlate,
+            @"^\d{2}[A-Z]{1,2}\d?-\d{3}\.?\d{2}$"))
     {
-        var profile = await residentRepo.GetFullProfileAsync(req.ResidentId, token);
-        var aptId = profile?.ContractInfo?.ApartmentNumber ?? "B1-F01-01";
-        req = req with { ApartmentId = aptId };
+        return Results.BadRequest(new { message = "Biển số xe không đúng định dạng (ví dụ: 59E1-888.88)" });
     }
+
+    if (!string.IsNullOrWhiteSpace(request.Brand) && request.Brand.Trim().Length > 50)
+        return Results.BadRequest(new { message = "Hãng/mẫu xe không được vượt quá 50 ký tự" });
+    if (!string.IsNullOrWhiteSpace(request.RfidCardCode) && request.RfidCardCode.Trim().Length > 50)
+        return Results.BadRequest(new { message = "Mã RFID không được vượt quá 50 ký tự" });
+    if (!IsVehicleImageUrl(request.RegistrationPaperUrl) || !IsVehicleImageUrl(request.VehicleImageUrl))
+        return Results.BadRequest(new { message = "Vui lòng tải lên ảnh cà-vẹt và ảnh phương tiện hợp lệ" });
+
+    var profile = await residentRepo.GetFullProfileAsync(request.ResidentId.Trim(), token);
+    if (profile is null)
+        return Results.NotFound(new { message = "Không tìm thấy cư dân" });
+
+    var apartmentId = request.ApartmentId?.Trim();
+    var activeApartment = profile.Contracts.FirstOrDefault(contract =>
+        contract.IsCurrent &&
+        (string.IsNullOrWhiteSpace(apartmentId) || contract.ApartmentId == apartmentId));
+    if (activeApartment is null)
+        return Results.BadRequest(new { message = "Cư dân chưa có hợp đồng hiệu lực cho căn hộ đã chọn" });
 
     try
     {
+        var req = request with
+        {
+            ResidentId = request.ResidentId.Trim(),
+            ApartmentId = activeApartment.ApartmentId,
+            VehicleType = request.VehicleType,
+            LicensePlate = licensePlate,
+            RfidCardCode = string.IsNullOrWhiteSpace(request.RfidCardCode)
+                ? null
+                : request.RfidCardCode.Trim(),
+            Brand = string.IsNullOrWhiteSpace(request.Brand) ? null : request.Brand.Trim(),
+            SlotId = null
+        };
         var vehicleId = await parkingRepo.RegisterVehicleAsync(req, token);
         return Results.Created($"/api/parking/register/{vehicleId}", new { vehicleId, message = "Đăng ký phương tiện thành công!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        return Results.Conflict(new { message = "Biển số xe đã được đăng ký trước đó" });
     }
     catch (Exception ex)
     {
@@ -1246,6 +1284,58 @@ app.MapPut("/api/complaints/{id}/status", async (
     return success
         ? Results.Ok(new { message = $"Đã cập nhật trạng thái sự cố sang '{request.Status}' thành công!" })
         : Results.NotFound(new { message = "Không tìm thấy phiếu khiếu nại" });
+});
+
+app.MapGet("/api/notifications", async (
+    string? residentId,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+
+    const string sql = """
+        SELECT
+            n.Id,
+            n.Title,
+            n.Summary,
+            n.Content,
+            n.Category,
+            n.Priority,
+            DATE_FORMAT(n.PublishDate, '%d/%m/%Y %H:%i') AS PublishDate
+        FROM Notifications n
+        WHERE n.BuildingId IS NULL
+           OR n.BuildingId IN (
+                SELECT f.BuildingId
+                FROM ApartmentHistories ah
+                JOIN Apartments a ON a.Id = ah.ApartmentId
+                JOIN Floors f ON f.Id = a.FloorId
+                WHERE ah.ResidentId = @ResidentId
+                  AND ah.IsCurrent = 1
+           )
+        ORDER BY n.PublishDate DESC;
+        """;
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, conn);
+    cmd.Parameters.AddWithValue("@ResidentId", string.IsNullOrWhiteSpace(residentId) ? "Res1" : residentId.Trim());
+
+    var notifications = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        notifications.Add(new
+        {
+            id = reader.GetString("Id"),
+            title = reader.GetString("Title"),
+            summary = reader.IsDBNull(reader.GetOrdinal("Summary")) ? null : reader.GetString("Summary"),
+            content = reader.GetString("Content"),
+            category = reader.GetString("Category"),
+            priority = reader.GetString("Priority"),
+            publishDate = reader.GetString("PublishDate")
+        });
+    }
+
+    return Results.Ok(notifications);
 });
 
 app.MapPost("/api/notifications", async (
@@ -2784,6 +2874,25 @@ app.MapPost("/api/upload", async (
     if (safeFolder is not ("uploads" or "complaints" or "meters" or "docs" or "vehicles"))
         safeFolder = "uploads";
 
+    if (safeFolder == "vehicles")
+    {
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var contentType = file.ContentType.ToLowerInvariant();
+        var allowedImages = new Dictionary<string, string>
+        {
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".png"] = "image/png",
+            [".webp"] = "image/webp"
+        };
+        if (file.Length > 10 * 1024 * 1024 ||
+            !allowedImages.TryGetValue(extension, out var expectedContentType) ||
+            contentType != expectedContentType)
+        {
+            return Results.BadRequest(new { message = "Ảnh phương tiện phải là JPG, PNG hoặc WebP và nhỏ hơn 10 MB" });
+        }
+    }
+
     var webRoot = string.IsNullOrWhiteSpace(env.WebRootPath)
         ? Path.Combine(env.ContentRootPath, "wwwroot")
         : env.WebRootPath;
@@ -2806,6 +2915,18 @@ app.MapPost("/api/upload", async (
 }).DisableAntiforgery();
 
 app.Run();
+
+static bool IsVehicleImageUrl(string? value)
+{
+    if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+        uri.Scheme is not ("http" or "https") ||
+        !uri.AbsolutePath.StartsWith("/storage/vehicles/", StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+
+    return Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp";
+}
 
 static async Task<(bool Sent, string Note)> SendSmtpEmailAsync(
     IConfiguration config,

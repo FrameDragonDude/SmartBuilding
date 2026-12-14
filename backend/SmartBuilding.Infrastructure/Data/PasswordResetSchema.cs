@@ -9,6 +9,24 @@ public static class PasswordResetSchema
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
+        const string columnCheckSql = """
+            SELECT COUNT(*)
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'Accounts'
+              AND COLUMN_NAME = 'ManagedBuildingId';
+            """;
+        await using (var columnCheck = new MySqlCommand(columnCheckSql, connection))
+        {
+            var columnExists = Convert.ToInt32(await columnCheck.ExecuteScalarAsync(cancellationToken)) > 0;
+            if (!columnExists)
+            {
+                const string addColumnSql = "ALTER TABLE Accounts ADD COLUMN ManagedBuildingId VARCHAR(36) NULL;";
+                await using var addColumn = new MySqlCommand(addColumnSql, connection);
+                await addColumn.ExecuteNonQueryAsync(cancellationToken);
+            }
+        }
+
         const string sql = """
             CREATE TABLE IF NOT EXISTS PasswordResetOtps (
                 Id VARCHAR(36) NOT NULL PRIMARY KEY,

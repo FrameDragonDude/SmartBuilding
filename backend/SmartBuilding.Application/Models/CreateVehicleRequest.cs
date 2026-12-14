@@ -2,9 +2,11 @@ namespace SmartBuilding.Application.Models;
 
 public sealed record CreateVehicleRequest(
     string ResidentId,
-    string ApartmentId,
+    string? ApartmentId,
     string VehicleType,
     string LicensePlate,
-    string RfidCardCode,
+    string? RfidCardCode,
     string? Brand,
-    string? SlotId);
+    string? SlotId,
+    string? RegistrationPaperUrl,
+    string? VehicleImageUrl);

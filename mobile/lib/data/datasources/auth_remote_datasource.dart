@@ -28,8 +28,15 @@ class AuthRemoteDataSourceImpl implements IAuthRemoteDataSource {
       );
       return AuthResponseModel.fromJson(response.data);
     } on DioException catch (e) {
-      final msg = e.response?.data?['message'] ?? 'Tên đăng nhập hoặc mật khẩu không chính xác!';
-      throw Exception(msg);
+      final data = e.response?.data;
+      String? message;
+      if (data is Map) {
+        final value = data['message'] ?? data['detail'];
+        if (value is String) message = value;
+      } else if (data is String && data.trim().isNotEmpty) {
+        message = data.trim();
+      }
+      throw Exception(message ?? 'Tên đăng nhập hoặc mật khẩu không chính xác!');
     } catch (e) {
       throw Exception('Không thể kết nối đến server: $e');
     }

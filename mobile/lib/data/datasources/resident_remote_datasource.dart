@@ -16,12 +16,17 @@ abstract class IResidentRemoteDataSource {
 
   Future<bool> registerVehicle({
     required String residentId,
+    String? apartmentId,
     required String vehicleType,
     required String licensePlate,
-    required String rfidCardCode,
+    String? rfidCardCode,
     String? brand,
     String? slotCode,
+    required String registrationPaperUrl,
+    required String vehicleImageUrl,
   });
+
+  Future<String> uploadVehicleImage(String filePath);
 }
 
 class ResidentRemoteDataSourceImpl implements IResidentRemoteDataSource {
@@ -69,30 +74,63 @@ class ResidentRemoteDataSourceImpl implements IResidentRemoteDataSource {
   @override
   Future<bool> registerVehicle({
     required String residentId,
+    String? apartmentId,
     required String vehicleType,
     required String licensePlate,
-    required String rfidCardCode,
+    String? rfidCardCode,
     String? brand,
     String? slotCode,
+    required String registrationPaperUrl,
+    required String vehicleImageUrl,
   }) async {
     try {
       final response = await apiClient.dio.post(
         ApiUrls.registerVehicle,
         data: {
           'residentId': residentId,
+          if (apartmentId != null) 'apartmentId': apartmentId,
           'vehicleType': vehicleType,
           'licensePlate': licensePlate,
-          'rfidCardCode': rfidCardCode,
+          if (rfidCardCode != null) 'rfidCardCode': rfidCardCode,
           'brand': brand,
           'slotCode': slotCode,
+          'registrationPaperUrl': registrationPaperUrl,
+          'vehicleImageUrl': vehicleImageUrl,
         },
       );
       return response.statusCode == 201 || response.statusCode == 200;
     } on DioException catch (e) {
-      final msg = e.response?.data?['message'] ?? 'Đăng ký phương tiện thất bại!';
-      throw Exception(msg);
+      final data = e.response?.data;
+      final message = data is Map
+          ? data['message'] ?? data['detail'] ?? data['title']
+          : null;
+      throw Exception(message is String ? message : 'Đăng ký phương tiện thất bại!');
     } catch (e) {
       throw Exception('Lỗi đăng ký phương tiện: $e');
+    }
+  }
+
+  @override
+  Future<String> uploadVehicleImage(String filePath) async {
+    try {
+      final response = await apiClient.dio.post(
+        ApiUrls.uploadVehicleImage,
+        data: FormData.fromMap({
+          'file': await MultipartFile.fromFile(filePath),
+        }),
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      final data = response.data;
+      if (data is Map && data['url'] is String) {
+        return data['url'] as String;
+      }
+      throw Exception('Máy chủ không trả về đường dẫn ảnh.');
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final message = data is Map
+          ? data['message'] ?? data['detail'] ?? data['title']
+          : null;
+      throw Exception(message ?? 'Tải ảnh phương tiện thất bại.');
     }
   }
 }

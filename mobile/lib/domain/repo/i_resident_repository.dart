@@ -13,10 +13,15 @@ abstract class IResidentRepository {
 
   Future<bool> registerVehicle({
     required String residentId,
+    String? apartmentId,
     required String vehicleType,
     required String licensePlate,
-    required String rfidCardCode,
+    String? rfidCardCode,
     String? brand,
     String? slotCode,
+    required String registrationPaperUrl,
+    required String vehicleImageUrl,
   });
+
+  Future<String> uploadVehicleImage(String filePath);
 }
