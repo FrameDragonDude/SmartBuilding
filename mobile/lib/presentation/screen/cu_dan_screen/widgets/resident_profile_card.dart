@@ -389,7 +389,6 @@ class _ResidentProfileCardState extends State<ResidentProfileCard> {
           if (_isExpanded) ...[
             const SizedBox(height: 10),
 
-            // Verification Badges Row
             // 2 Info Cards Row (Apartment & CCCD)
             Row(
               children: [

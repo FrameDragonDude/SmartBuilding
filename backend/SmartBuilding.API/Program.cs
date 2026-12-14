@@ -2,6 +2,7 @@ using SmartBuilding.Application.Abstractions.Persistence;
 using SmartBuilding.Application.Models;
 using SmartBuilding.Infrastructure;
 using SmartBuilding.Infrastructure.Data;
+using SmartBuilding.API.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
@@ -14,11 +15,13 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .AllowAnyHeader()
     .AllowAnyMethod()));
 builder.Services.AddInfrastructure(connectionString);
+builder.Services.AddHttpClient<IPasswordResetDeliveryService, PasswordResetDeliveryService>();
 var app = builder.Build();
 app.UseCors();
 app.UseStaticFiles();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
+await PasswordResetSchema.EnsureAsync(connectionString);
 
 // 0. TÒA NHÀ (BUILDINGS)
 
@@ -320,6 +323,18 @@ app.MapGet("/api/residents/{residentId}/profile", async (
 {
     var profile = await repository.GetFullProfileAsync(residentId, token);
     return profile is null ? Results.NotFound(new { message = "Không tìm thấy hồ sơ cư dân" }) : Results.Ok(profile);
+});
+
+app.MapPut("/api/residents/{residentId}/profile", async (
+    string residentId,
+    UpdateResidentProfileRequest request,
+    IResidentRepository repository,
+    CancellationToken token) =>
+{
+    var success = await repository.UpdateProfileAsync(residentId, request, token);
+    return success
+        ? Results.Ok(new { message = "Cập nhật thông tin cá nhân thành công!" })
+        : Results.NotFound(new { message = "Không tìm thấy hồ sơ cư dân." });
 });
 
 app.MapGet("/api/residents/{apartmentId}/detail", async (
@@ -846,23 +861,61 @@ app.MapPost("/api/residents/register-vehicle", async (
 {
     if (string.IsNullOrWhiteSpace(request.ResidentId))
         return Results.BadRequest(new { message = "Vui lòng chọn cư dân" });
+    if (request.VehicleType is not ("Car" or "Motorbike" or "ElectricBicycle"))
+        return Results.BadRequest(new { message = "Loại phương tiện không hợp lệ" });
     if (string.IsNullOrWhiteSpace(request.LicensePlate))
         return Results.BadRequest(new { message = "Biển số xe không được để trống" });
-    if (string.IsNullOrWhiteSpace(request.RfidCardCode))
-        return Results.BadRequest(new { message = "Mã thẻ RFID không được để trống" });
 
-    var req = request;
-    if (string.IsNullOrWhiteSpace(req.ApartmentId))
+    var licensePlate = System.Text.RegularExpressions.Regex.Replace(
+        request.LicensePlate.Trim().ToUpperInvariant(),
+        @"\s+",
+        string.Empty);
+    if (licensePlate.Length > 20 ||
+        !System.Text.RegularExpressions.Regex.IsMatch(
+            licensePlate,
+            @"^\d{2}[A-Z]{1,2}\d?-\d{3}\.?\d{2}$"))
     {
-        var profile = await residentRepo.GetFullProfileAsync(req.ResidentId, token);
-        var aptId = profile?.ContractInfo?.ApartmentNumber ?? "B1-F01-01";
-        req = req with { ApartmentId = aptId };
+        return Results.BadRequest(new { message = "Biển số xe không đúng định dạng (ví dụ: 59E1-888.88)" });
     }
+
+    if (!string.IsNullOrWhiteSpace(request.Brand) && request.Brand.Trim().Length > 50)
+        return Results.BadRequest(new { message = "Hãng/mẫu xe không được vượt quá 50 ký tự" });
+    if (!string.IsNullOrWhiteSpace(request.RfidCardCode) && request.RfidCardCode.Trim().Length > 50)
+        return Results.BadRequest(new { message = "Mã RFID không được vượt quá 50 ký tự" });
+    if (!IsVehicleImageUrl(request.RegistrationPaperUrl) || !IsVehicleImageUrl(request.VehicleImageUrl))
+        return Results.BadRequest(new { message = "Vui lòng tải lên ảnh cà-vẹt và ảnh phương tiện hợp lệ" });
+
+    var profile = await residentRepo.GetFullProfileAsync(request.ResidentId.Trim(), token);
+    if (profile is null)
+        return Results.NotFound(new { message = "Không tìm thấy cư dân" });
+
+    var apartmentId = request.ApartmentId?.Trim();
+    var activeApartment = profile.Contracts.FirstOrDefault(contract =>
+        contract.IsCurrent &&
+        (string.IsNullOrWhiteSpace(apartmentId) || contract.ApartmentId == apartmentId));
+    if (activeApartment is null)
+        return Results.BadRequest(new { message = "Cư dân chưa có hợp đồng hiệu lực cho căn hộ đã chọn" });
 
     try
     {
+        var req = request with
+        {
+            ResidentId = request.ResidentId.Trim(),
+            ApartmentId = activeApartment.ApartmentId,
+            VehicleType = request.VehicleType,
+            LicensePlate = licensePlate,
+            RfidCardCode = string.IsNullOrWhiteSpace(request.RfidCardCode)
+                ? null
+                : request.RfidCardCode.Trim(),
+            Brand = string.IsNullOrWhiteSpace(request.Brand) ? null : request.Brand.Trim(),
+            SlotId = null
+        };
         var vehicleId = await parkingRepo.RegisterVehicleAsync(req, token);
         return Results.Created($"/api/parking/register/{vehicleId}", new { vehicleId, message = "Đăng ký phương tiện thành công!" });
+    }
+    catch (MySqlConnector.MySqlException ex) when (ex.Number == 1062)
+    {
+        return Results.Conflict(new { message = "Biển số xe đã được đăng ký trước đó" });
     }
     catch (Exception ex)
     {
@@ -1241,6 +1294,58 @@ app.MapPut("/api/complaints/{id}/status", async (
         : Results.NotFound(new { message = "Không tìm thấy phiếu khiếu nại" });
 });
 
+app.MapGet("/api/notifications", async (
+    string? residentId,
+    IConfiguration config,
+    CancellationToken token) =>
+{
+    var connStr = config.GetConnectionString("SmartBuilding")!;
+    await using var conn = new MySqlConnector.MySqlConnection(connStr);
+    await conn.OpenAsync(token);
+
+    const string sql = """
+        SELECT
+            n.Id,
+            n.Title,
+            n.Summary,
+            n.Content,
+            n.Category,
+            n.Priority,
+            DATE_FORMAT(n.PublishDate, '%d/%m/%Y %H:%i') AS PublishDate
+        FROM Notifications n
+        WHERE n.BuildingId IS NULL
+           OR n.BuildingId IN (
+                SELECT f.BuildingId
+                FROM ApartmentHistories ah
+                JOIN Apartments a ON a.Id = ah.ApartmentId
+                JOIN Floors f ON f.Id = a.FloorId
+                WHERE ah.ResidentId = @ResidentId
+                  AND ah.IsCurrent = 1
+           )
+        ORDER BY n.PublishDate DESC;
+        """;
+    await using var cmd = new MySqlConnector.MySqlCommand(sql, conn);
+    cmd.Parameters.AddWithValue("@ResidentId", string.IsNullOrWhiteSpace(residentId) ? "Res1" : residentId.Trim());
+
+    var notifications = new List<object>();
+    await using var reader = await cmd.ExecuteReaderAsync(token);
+    while (await reader.ReadAsync(token))
+    {
+        notifications.Add(new
+        {
+            id = reader.GetString("Id"),
+            title = reader.GetString("Title"),
+            summary = reader.IsDBNull(reader.GetOrdinal("Summary")) ? null : reader.GetString("Summary"),
+            content = reader.GetString("Content"),
+            category = reader.GetString("Category"),
+            priority = reader.GetString("Priority"),
+            publishDate = reader.GetString("PublishDate")
+        });
+    }
+
+    return Results.Ok(notifications);
+});
+
 app.MapPost("/api/notifications", async (
     CreateNotificationBody body,
     IConfiguration config,
@@ -1321,137 +1426,80 @@ app.MapPost("/api/auth/register", async (
     }
 });
 
-
-var otpStore = new System.Collections.Concurrent.ConcurrentDictionary<string, (string Otp, DateTime Expiry)>(StringComparer.OrdinalIgnoreCase);
-
-app.MapPost("/api/auth/forgot-password", async (
-    ForgotPasswordRequest request,
-    IConfiguration config,
+app.MapPost("/api/auth/password-reset/request", async (
+    PasswordResetRequest request,
+    IAuthRepository repository,
+    IPasswordResetDeliveryService delivery,
+    ILogger<Program> logger,
     CancellationToken token) =>
 {
-    if (string.IsNullOrWhiteSpace(request.Identifier))
+    if (!PasswordResetValidation.TryNormalizeContact(request.Contact, out var contact, out var isEmail))
     {
-        return Results.BadRequest(new { message = "Vui lòng nhập Tên đăng nhập hoặc Email!" });
+        return Results.BadRequest(new { message = "Vui lòng nhập email hoặc số điện thoại hợp lệ." });
     }
 
-    var input = request.Identifier.Trim();
-    var connStr = config.GetConnectionString("SmartBuilding")!;
-    await using var connection = new MySqlConnector.MySqlConnection(connStr);
-    await connection.OpenAsync(token);
-
-    const string findSql = """
-        SELECT a.Id, a.Username, COALESCE(NULLIF(a.Email, ''), r.Email) AS Email
-        FROM Accounts a
-        LEFT JOIN Residents r ON r.Id = a.ResidentId
-        WHERE (a.Username = @input OR a.Email = @input OR r.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1
-        LIMIT 1;
-        """;
-
-    string? accountId = null;
-    string? username = null;
-    string? email = null;
-    await using (var cmd = new MySqlConnector.MySqlCommand(findSql, connection))
+    var reset = await repository.CreatePasswordResetOtpAsync(contact, isEmail, token);
+    const string genericMessage = "Nếu thông tin thuộc tài khoản cư dân, mã OTP sẽ được gửi đến bạn.";
+    if (reset is null)
     {
-        cmd.Parameters.AddWithValue("@input", input);
-        await using var reader = await cmd.ExecuteReaderAsync(token);
-        if (await reader.ReadAsync(token))
-        {
-            accountId = reader.GetString("Id");
-            username = reader.GetString("Username");
-            email = reader.IsDBNull(reader.GetOrdinal("Email")) ? null : reader.GetString("Email");
-        }
+        return Results.Ok(new { message = genericMessage });
     }
-
-    if (accountId is null)
-    {
-        return Results.NotFound(new { message = "Không tìm thấy tài khoản khớp với thông tin đã nhập!" });
-    }
-
-    if (string.IsNullOrWhiteSpace(email))
-    {
-        return Results.Conflict(new { message = "Tài khoản chưa có địa chỉ email để nhận mã OTP. Vui lòng liên hệ Ban quản lý cập nhật email." });
-    }
-
-    var otp = Random.Shared.Next(100000, 999999).ToString();
-    var (sent, note) = await SendSmtpEmailAsync(
-        config,
-        email,
-        "Mã OTP đặt lại mật khẩu SmartBuilding",
-        $"Xin chào {username},\n\nMã OTP đặt lại mật khẩu của bạn là: {otp}\nMã có hiệu lực trong 5 phút. Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.\n\nBan quản lý SmartBuilding",
-        token);
-    if (!sent)
-    {
-        return Results.Problem(detail: note, statusCode: 502, title: "Không gửi được email OTP");
-    }
-
-    otpStore[input] = (otp, DateTime.UtcNow.AddMinutes(5));
-
-    return Results.Ok(new
-    {
-        message = "Mã OTP đã được gửi đến email đăng ký của bạn. Mã có hiệu lực trong 5 phút."
-    });
-});
-
-app.MapPost("/api/auth/reset-password", async (
-    ResetPasswordRequest request,
-    IConfiguration config,
-    HttpContext httpContext,
-    CancellationToken token) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Identifier) || string.IsNullOrWhiteSpace(request.Otp) || string.IsNullOrWhiteSpace(request.NewPassword))
-    {
-        return Results.BadRequest(new { message = "Vui lòng nhập đầy đủ thông tin, mã OTP và mật khẩu mới!" });
-    }
-
-    var input = request.Identifier.Trim();
-    if (!otpStore.TryGetValue(input, out var entry) || entry.Expiry < DateTime.UtcNow || entry.Otp != request.Otp.Trim())
-    {
-        return Results.BadRequest(new { message = "Mã OTP không đúng hoặc đã hết hạn!" });
-    }
-
-    var connStr = config.GetConnectionString("SmartBuilding")!;
-    await using var connection = new MySqlConnector.MySqlConnection(connStr);
-    await connection.OpenAsync(token);
-
-    var newHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword.Trim());
-    const string updateSql = """
-        UPDATE Accounts a
-        LEFT JOIN Residents r ON r.Id = a.ResidentId
-        SET a.PasswordHash = @hash
-        WHERE (a.Username = @input OR a.Email = @input OR r.Email = @input OR r.PhoneNumber = @input) AND a.IsActive = 1;
-        """;
-
-    int rows;
-    await using (var cmd = new MySqlConnector.MySqlCommand(updateSql, connection))
-    {
-        cmd.Parameters.AddWithValue("@hash", newHash);
-        cmd.Parameters.AddWithValue("@input", input);
-        rows = await cmd.ExecuteNonQueryAsync(token);
-    }
-
-    if (rows == 0)
-    {
-        return Results.NotFound(new { message = "Không thể cập nhật mật khẩu cho tài khoản này!" });
-    }
-
-    otpStore.TryRemove(input, out _);
 
     try
     {
-        const string auditSql = """
-            INSERT INTO AuditTrails (Id, AccountId, ActionType, TableName, RecordId, OldValues, NewValues, IpAddress)
-            VALUES (@id, NULL, 'UPDATE', 'Accounts', @recId, NULL, @newVal, @ip);
-            """;
-        await using var auditCmd = new MySqlConnector.MySqlCommand(auditSql, connection);
-        auditCmd.Parameters.AddWithValue("@id", $"AT-{Guid.NewGuid().ToString("N")[..8]}");
-        auditCmd.Parameters.AddWithValue("@recId", input);
-        auditCmd.Parameters.AddWithValue("@newVal", System.Text.Json.JsonSerializer.Serialize(new { Action = "ResetPasswordViaOTP" }));
-        auditCmd.Parameters.AddWithValue("@ip", httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1");
-        await auditCmd.ExecuteNonQueryAsync(token);
-    }
-    catch { }
+        var sent = await delivery.SendAsync(reset.Destination, reset.Code, reset.IsEmail, token);
+        if (!sent)
+        {
+            logger.LogError("No password reset delivery provider is configured.");
+            return Results.Problem(
+                title: "Chưa cấu hình dịch vụ gửi OTP.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
 
-    return Results.Ok(new { message = "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới." });
+        return Results.Ok(new { message = genericMessage });
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        logger.LogError(exception, "Could not deliver a password reset OTP.");
+        return Results.Problem(
+            title: "Không thể gửi OTP lúc này. Vui lòng thử lại sau.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+app.MapPost("/api/auth/password-reset/confirm", async (
+    PasswordResetConfirmRequest request,
+    IAuthRepository repository,
+    CancellationToken token) =>
+{
+    if (!PasswordResetValidation.TryNormalizeContact(request.Contact, out var contact, out var isEmail))
+    {
+        return Results.BadRequest(new { message = "Vui lòng nhập email hoặc số điện thoại hợp lệ." });
+    }
+
+    if (!PasswordResetValidation.IsValidOtp(request.Otp))
+    {
+        return Results.BadRequest(new { message = "Mã OTP phải gồm 6 chữ số." });
+    }
+
+    if (!PasswordResetValidation.IsStrongPassword(request.NewPassword))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Mật khẩu phải có từ 8 đến 128 ký tự, gồm chữ hoa, chữ thường và chữ số."
+        });
+    }
+
+    var reset = await repository.ResetPasswordAsync(
+        contact,
+        isEmail,
+        request.Otp,
+        request.NewPassword,
+        token);
+
+    return reset
+        ? Results.Ok(new { message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." })
+        : Results.BadRequest(new { message = "OTP không đúng, đã hết hạn hoặc đã được sử dụng." });
 });
 
 
@@ -2744,6 +2792,25 @@ app.MapPost("/api/upload", async (
     if (safeFolder is not ("uploads" or "complaints" or "meters" or "docs" or "vehicles"))
         safeFolder = "uploads";
 
+    if (safeFolder == "vehicles")
+    {
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var contentType = file.ContentType.ToLowerInvariant();
+        var allowedImages = new Dictionary<string, string>
+        {
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".png"] = "image/png",
+            [".webp"] = "image/webp"
+        };
+        if (file.Length > 10 * 1024 * 1024 ||
+            !allowedImages.TryGetValue(extension, out var expectedContentType) ||
+            contentType != expectedContentType)
+        {
+            return Results.BadRequest(new { message = "Ảnh phương tiện phải là JPG, PNG hoặc WebP và nhỏ hơn 10 MB" });
+        }
+    }
+
     var webRoot = string.IsNullOrWhiteSpace(env.WebRootPath)
         ? Path.Combine(env.ContentRootPath, "wwwroot")
         : env.WebRootPath;
@@ -2766,6 +2833,18 @@ app.MapPost("/api/upload", async (
 }).DisableAntiforgery();
 
 app.Run();
+
+static bool IsVehicleImageUrl(string? value)
+{
+    if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+        uri.Scheme is not ("http" or "https") ||
+        !uri.AbsolutePath.StartsWith("/storage/vehicles/", StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+
+    return Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp";
+}
 
 static async Task<(bool Sent, string Note)> SendSmtpEmailAsync(
     IConfiguration config,
@@ -2826,3 +2905,15 @@ public record SaveBuildingBody(string BuildingCode, string Name, int TotalFloors
 public record SaveApartmentBody(string? FloorId, string ApartmentNumber, decimal Area, int RoomsCount, int BathroomsCount, string? Status);
 public record CreateNotificationBody(string Title, string Content, string? BuildingId = null, string? Category = "General", string? Priority = "Normal");
 public record CheckoutApartmentBody(bool SettleDebt = false, string? PaymentMethod = "Cash", bool OverrideAntiSpeculationWithPenalty = false, string? Note = null);
+
+public class NotificationDto
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string Content { get; set; } = "";
+    public string Category { get; set; } = "";
+    public string Priority { get; set; } = "";
+    public string PublishDate { get; set; } = "";
+    public bool IsRead { get; set; } = false;
+}

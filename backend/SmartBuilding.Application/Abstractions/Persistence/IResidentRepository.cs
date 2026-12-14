@@ -25,4 +25,6 @@ public interface IResidentRepository
     Task<bool> UpdateContractFileAsync(string apartmentId, string contractFileUrl, CancellationToken cancellationToken);
 
     Task<ResidentProfileDataDto?> GetFullProfileAsync(string residentId, CancellationToken cancellationToken);
+
+    Task<bool> UpdateProfileAsync(string residentId, UpdateResidentProfileRequest request, CancellationToken cancellationToken);
 }

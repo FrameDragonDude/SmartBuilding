@@ -25,6 +25,10 @@ class ResidentWelcomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final expiration = contractType.toLowerCase().contains('owner')
+        ? 'Vô thời hạn'
+        : endDate;
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
@@ -231,7 +235,7 @@ class ResidentWelcomeCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                "Hết hạn: $endDate",
+                "Hết hạn: $expiration",
                 style: const TextStyle(
                   color: AppColors.mintGreen,
                   fontSize: 12,

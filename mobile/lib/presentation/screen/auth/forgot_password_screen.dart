@@ -179,7 +179,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Nhập email hoặc số điện thoại đã đăng ký. Mã OTP sẽ được gửi đến email của tài khoản.',
+                    'Nhập email hoặc số điện thoại đã đăng ký để nhận mã OTP.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textSecondary),
                   ),

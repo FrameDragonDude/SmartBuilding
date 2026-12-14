@@ -63,7 +63,7 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${vehicleList.length} phương tiện',
+                    '${vehicleList.length} xe',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -103,13 +103,9 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                 final brandTitle = (v.brand != null && v.brand!.isNotEmpty)
                     ? '${v.vehicleType} ${v.brand}'
                     : '${v.vehicleType} đăng ký';
-                final hasSlot = v.slotCode != null && v.slotCode!.isNotEmpty;
-                final basementLabel = v.basementLevel?.isNotEmpty == true
-                    ? 'Bãi ${v.basementLevel} - '
-                    : '';
-                final slotLoc = hasSlot
-                    ? 'Vị trí: $basementLabelÔ ${v.slotCode}'
-                    : 'Chưa được phân ô đỗ';
+                final slotLoc = (v.slotCode != null && v.slotCode!.isNotEmpty)
+                    ? 'Vị trí: ${v.basementLevel ?? "Tầng hầm"} - Ô ${v.slotCode}'
+                    : 'Chưa được phân ô đỗ tầng hầm';
 
                 return _buildVehicleCard(
                   title: brandTitle,
@@ -125,7 +121,10 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
           else
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('Chưa có phương tiện nào được đăng ký cho tài khoản này.'),
+              child: Text(
+                'Chưa có phương tiện đăng ký.',
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
             ),
           const SizedBox(height: 14),
 
@@ -140,7 +139,7 @@ class _VehiclesParkingSectionState extends State<VehiclesParkingSection> {
                 color: AppColors.secondary,
               ),
               label: const Text(
-                'Đăng ký phương tiện mới (Register Vehicle)',
+                'Mở Phương tiện & Thẻ RFID',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.bold,

@@ -12,6 +12,7 @@ import 'widgets/residence_contract_card.dart';
 import 'widgets/legal_documents_section.dart';
 import 'widgets/vehicles_parking_section.dart';
 import 'widgets/security_authorization_card.dart';
+import 'xe_screen.dart';
 
 class CuDanScreen extends StatefulWidget {
   final String residentId;
@@ -42,162 +43,6 @@ class _CuDanScreenState extends State<CuDanScreen> {
     if (oldWidget.selectedApartmentIndex != widget.selectedApartmentIndex) {
       _selectedContractIndex = widget.selectedApartmentIndex;
     }
-  }
-
-  void _showRegisterVehicleDialog(
-      BuildContext context, String currentResidentId) {
-    final formKey = GlobalKey<FormState>();
-    String vehicleType = 'Motorcycle';
-    final brandController = TextEditingController();
-    final plateController = TextEditingController();
-    final rfidController = TextEditingController(
-        text:
-            'RFID-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}');
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (bottomSheetContext) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-              ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Đăng ký phương tiện mới',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        value: vehicleType,
-                        decoration: InputDecoration(
-                          labelText: 'Loại phương tiện',
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'Motorcycle', child: Text('Xe máy')),
-                          DropdownMenuItem(value: 'Car', child: Text('Ô tô')),
-                          DropdownMenuItem(
-                              value: 'Bicycle',
-                              child: Text('Xe đạp / Xe điện')),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setModalState(() => vehicleType = val);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: brandController,
-                        decoration: InputDecoration(
-                          labelText: 'Hãng xe / Mẫu xe (tùy chọn)',
-                          hintText: 'VD: Honda SH, VinFast VF8',
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: plateController,
-                        decoration: InputDecoration(
-                          labelText: 'Biển số xe *',
-                          hintText: 'VD: 59E1-888.88',
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                        ),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                                ? 'Vui lòng nhập biển số xe'
-                                : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: rfidController,
-                        decoration: InputDecoration(
-                          labelText: 'Mã thẻ RFID *',
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                        ),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                                ? 'Vui lòng nhập mã RFID'
-                                : null,
-                      ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.secondary,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onPressed: () {
-                            if (formKey.currentState?.validate() ?? false) {
-                              Navigator.pop(context);
-                              context.read<CuDanCubit>().registerVehicle(
-                                    residentId: currentResidentId,
-                                    vehicleType: vehicleType,
-                                    licensePlate: plateController.text.trim(),
-                                    rfidCardCode: rfidController.text.trim(),
-                                    brand:
-                                        brandController.text.trim().isNotEmpty
-                                            ? brandController.text.trim()
-                                            : null,
-                                  );
-                            }
-                          },
-                          child: const Text(
-                            'Gửi đăng ký',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   void _confirmLogout(BuildContext parentContext) {
@@ -348,9 +193,7 @@ class _CuDanScreenState extends State<CuDanScreen> {
                     Navigator.pop(bottomSheetContext);
 
                     await cubit.updateProfile(
-                      residentId: info.id.isNotEmpty
-                          ? info.id
-                          : widget.residentId,
+                      residentId: info.id.isNotEmpty ? info.id : widget.residentId,
                       fullName: nameController.text.trim(),
                       phoneNumber: phoneController.text.trim(),
                       email: emailController.text.trim(),
@@ -546,9 +389,7 @@ class _CuDanScreenState extends State<CuDanScreen> {
                           contractCode: contract.historyId,
                           statusText: contract.isCurrent ? 'Đang hiệu lực' : 'Hết hiệu lực',
                           startDate: contract.startDate,
-                          durationText: contract.contractFileUrl
-                                      ?.startsWith('ANTI_SPECULATION:') ==
-                                  true
+                          durationText: contract.contractFileUrl?.startsWith('ANTI_SPECULATION:') == true
                               ? 'Cam kết chống đầu cơ'
                               : 'Chưa có thông tin thời hạn',
                           endDate: contract.endDate ?? 'Đang duy trì',
@@ -560,11 +401,30 @@ class _CuDanScreenState extends State<CuDanScreen> {
                         ),
                         const SizedBox(height: 16),
                       ],
+
+                      LegalDocumentsSection(documents: profile.documents),
+                      const SizedBox(height: 16),
+
                       // Resident vehicles and registration action
                       VehiclesParkingSection(
                         vehicles: profile.vehicles,
-                        onRegisterNewVehicle: () =>
-                            _showRegisterVehicleDialog(context, currentResId),
+                        onRegisterNewVehicle: () async {
+                          final registered = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => XeScreen(
+                                residentId: currentResId,
+                                apartmentId: contract?.apartmentId,
+                                vehicles: profile.vehicles,
+                              ),
+                            ),
+                          );
+                          if (registered == true && context.mounted) {
+                            await context
+                                .read<CuDanCubit>()
+                                .fetchResidentProfile(residentId: currentResId);
+                          }
+                        },
                       ),
                       const SizedBox(height: 16),
 

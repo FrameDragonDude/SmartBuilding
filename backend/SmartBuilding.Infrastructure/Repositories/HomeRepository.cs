@@ -38,7 +38,7 @@ public class HomeRepository : IHomeRepository
                 a.Area,
                 ah.ContractType,
                 DATE_FORMAT(ah.StartDate, '%d/%m/%Y') AS StartDate,
-                DATE_FORMAT(IFNULL(ah.EndDate, DATE_ADD(ah.StartDate, INTERVAL 3 YEAR)), '%d/%m/%Y') AS EndDate
+                COALESCE(DATE_FORMAT(ah.EndDate, '%d/%m/%Y'), '') AS EndDate
             FROM Residents r
             JOIN ApartmentHistories ah ON ah.ResidentId = r.Id AND ah.IsCurrent = 1
             JOIN Apartments a ON a.Id = ah.ApartmentId
@@ -200,7 +200,8 @@ public class HomeRepository : IHomeRepository
             }
         }
 
-        // 5. Latest Announcement (from Notifications table)
+        // 5. Latest building announcement, with the resident's latest complaint as fallback
+        var announcementFound = false;
         try
         {
             const string notiSql = """
@@ -216,21 +217,57 @@ public class HomeRepository : IHomeRepository
 
             await using var notiCmd = new MySqlCommand(notiSql, connection);
             notiCmd.Parameters.AddWithValue("@buildingId", string.IsNullOrWhiteSpace(activeBuildingId) ? DBNull.Value : activeBuildingId);
-            await using var reader = await notiCmd.ExecuteReaderAsync(cancellationToken);
+            await using (var reader = await notiCmd.ExecuteReaderAsync(cancellationToken))
+            {
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    homeData.Announcement = new AnnouncementHomeDto
+                    {
+                        Title = reader.GetString("Title"),
+                        Date = reader.GetString("PublishDate"),
+                        Content = reader.GetString("Content"),
+                        Hotline = "1900 8899"
+                    };
+                    announcementFound = true;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to the resident's latest complaint if Notifications is unavailable.
+        }
+
+        if (!announcementFound)
+        {
+            const string complaintSql = """
+                SELECT
+                    Title,
+                    Content,
+                    DATE_FORMAT(CreatedAt, '%H:%i %d/%m/%Y') AS ComplaintDate
+                FROM ComplaintRequests
+                WHERE ResidentId = @residentId
+                ORDER BY CreatedAt DESC
+                LIMIT 1;
+                """;
+
+            await using var complaintCmd = new MySqlCommand(complaintSql, connection);
+            complaintCmd.Parameters.AddWithValue("@residentId", residentId);
+            await using var reader = await complaintCmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
                 homeData.Announcement = new AnnouncementHomeDto
                 {
                     Title = reader.GetString("Title"),
-                    Date = reader.GetString("PublishDate"),
+                    Date = reader.GetString("ComplaintDate"),
                     Content = reader.GetString("Content"),
                     Hotline = "1900 8899"
                 };
+                announcementFound = true;
             }
         }
-        catch
+
+        if (!announcementFound)
         {
-            // Fallback if Notifications table is not populated yet
             homeData.Announcement = new AnnouncementHomeDto
             {
                 Title = "Bảo trì thang máy Tháp Ruby",

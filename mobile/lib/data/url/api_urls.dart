@@ -2,8 +2,8 @@ class ApiUrls {
   // Auth Endpoints
   static const String login = '/auth/login';
   static const String register = '/auth/register';
-  static const String requestPasswordReset = '/auth/forgot-password';
-  static const String confirmPasswordReset = '/auth/reset-password';
+  static const String requestPasswordReset = '/auth/password-reset/request';
+  static const String confirmPasswordReset = '/auth/password-reset/confirm';
 
   // Amenities & Booking Endpoints
   static const String amenities = '/amenities';
@@ -26,6 +26,7 @@ class ApiUrls {
   // Resident Endpoints
   static String residentProfile(String residentId) => '/residents/$residentId/profile';
   static const String registerVehicle = '/residents/register-vehicle';
+  static const String uploadVehicleImage = '/upload?folder=vehicles';
 
   // Home & Notification Endpoints
   static const String homeData = '/home';

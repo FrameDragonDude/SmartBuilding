@@ -1,4 +1,5 @@
 using MySqlConnector;
+using System.Security.Cryptography;
 using SmartBuilding.Application.Abstractions.Persistence;
 using SmartBuilding.Application.Models;
 using SmartBuilding.Infrastructure.Data;
@@ -138,6 +139,169 @@ public class AuthRepository : IAuthRepository
             FullName = request.FullName,
             Message = "Đăng ký tài khoản cư dân thành công!"
         };
+    }
+
+    public async Task<PasswordResetOtp?> CreatePasswordResetOtpAsync(
+        string contact,
+        bool isEmail,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        const string findAccountSql = """
+            SELECT a.Id, a.Email, r.PhoneNumber
+            FROM Accounts a
+            INNER JOIN Residents r ON r.Id = a.ResidentId
+            WHERE a.IsActive = 1
+              AND ((@isEmail = 1 AND LOWER(a.Email) = LOWER(@contact))
+                OR (@isEmail = 0 AND RIGHT(REGEXP_REPLACE(r.PhoneNumber, '[^0-9]', ''), 9) = RIGHT(@contact, 9)))
+            LIMIT 1;
+            """;
+
+        string accountId;
+        string destination;
+        await using (var findCmd = new MySqlCommand(findAccountSql, connection))
+        {
+            findCmd.Parameters.AddWithValue("@isEmail", isEmail);
+            findCmd.Parameters.AddWithValue("@contact", contact);
+            await using var reader = await findCmd.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                return null;
+            }
+
+            accountId = reader.GetString("Id");
+            destination = isEmail ? reader.GetString("Email") : reader.GetString("PhoneNumber");
+        }
+
+        const string cooldownSql = """
+            SELECT COUNT(1)
+            FROM PasswordResetOtps
+            WHERE AccountId = @accountId
+              AND CreatedAt > UTC_TIMESTAMP(6) - INTERVAL 60 SECOND;
+            """;
+        await using (var cooldownCmd = new MySqlCommand(cooldownSql, connection))
+        {
+            cooldownCmd.Parameters.AddWithValue("@accountId", accountId);
+            if (Convert.ToInt32(await cooldownCmd.ExecuteScalarAsync(cancellationToken)) > 0)
+            {
+                return null;
+            }
+        }
+
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var codeHash = BCrypt.Net.BCrypt.HashPassword(code);
+        var id = Guid.NewGuid().ToString();
+
+        const string invalidateSql = """
+            UPDATE PasswordResetOtps
+            SET UsedAt = UTC_TIMESTAMP(6)
+            WHERE AccountId = @accountId AND UsedAt IS NULL;
+            """;
+        await using (var invalidateCmd = new MySqlCommand(invalidateSql, connection))
+        {
+            invalidateCmd.Parameters.AddWithValue("@accountId", accountId);
+            await invalidateCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        const string insertSql = """
+            INSERT INTO PasswordResetOtps (Id, AccountId, CodeHash, ExpiresAt, CreatedAt)
+            VALUES (@id, @accountId, @codeHash, UTC_TIMESTAMP(6) + INTERVAL 5 MINUTE, UTC_TIMESTAMP(6));
+            """;
+        await using (var insertCmd = new MySqlCommand(insertSql, connection))
+        {
+            insertCmd.Parameters.AddWithValue("@id", id);
+            insertCmd.Parameters.AddWithValue("@accountId", accountId);
+            insertCmd.Parameters.AddWithValue("@codeHash", codeHash);
+            await insertCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return new PasswordResetOtp(accountId, destination, code, isEmail);
+    }
+
+    public async Task<bool> ResetPasswordAsync(
+        string contact,
+        bool isEmail,
+        string otp,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        const string findOtpSql = """
+            SELECT o.Id, o.AccountId, o.CodeHash
+            FROM PasswordResetOtps o
+            INNER JOIN Accounts a ON a.Id = o.AccountId
+            INNER JOIN Residents r ON r.Id = a.ResidentId
+            WHERE a.IsActive = 1
+              AND o.UsedAt IS NULL
+              AND o.ExpiresAt > UTC_TIMESTAMP(6)
+              AND o.Attempts < 5
+              AND ((@isEmail = 1 AND LOWER(a.Email) = LOWER(@contact))
+                OR (@isEmail = 0 AND RIGHT(REGEXP_REPLACE(r.PhoneNumber, '[^0-9]', ''), 9) = RIGHT(@contact, 9)))
+            ORDER BY o.CreatedAt DESC
+            LIMIT 1
+            FOR UPDATE;
+            """;
+
+        string? otpId = null;
+        string? accountId = null;
+        string? codeHash = null;
+        await using (var findCmd = new MySqlCommand(findOtpSql, connection, transaction))
+        {
+            findCmd.Parameters.AddWithValue("@isEmail", isEmail);
+            findCmd.Parameters.AddWithValue("@contact", contact);
+            await using var reader = await findCmd.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                otpId = reader.GetString("Id");
+                accountId = reader.GetString("AccountId");
+                codeHash = reader.GetString("CodeHash");
+            }
+        }
+
+        if (otpId is null || accountId is null || codeHash is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (!BCrypt.Net.BCrypt.Verify(otp, codeHash))
+        {
+            const string failedAttemptSql = """
+                UPDATE PasswordResetOtps
+                SET UsedAt = IF(Attempts + 1 >= 5, UTC_TIMESTAMP(6), UsedAt),
+                    Attempts = Attempts + 1
+                WHERE Id = @id;
+                """;
+            await using var failedAttemptCmd = new MySqlCommand(failedAttemptSql, connection, transaction);
+            failedAttemptCmd.Parameters.AddWithValue("@id", otpId);
+            await failedAttemptCmd.ExecuteNonQueryAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
+        var passwordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+        const string updatePasswordSql = "UPDATE Accounts SET PasswordHash = @passwordHash WHERE Id = @accountId;";
+        await using (var updatePasswordCmd = new MySqlCommand(updatePasswordSql, connection, transaction))
+        {
+            updatePasswordCmd.Parameters.AddWithValue("@passwordHash", passwordHash);
+            updatePasswordCmd.Parameters.AddWithValue("@accountId", accountId);
+            await updatePasswordCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        const string consumeOtpSql = "UPDATE PasswordResetOtps SET UsedAt = UTC_TIMESTAMP(6) WHERE Id = @id;";
+        await using (var consumeOtpCmd = new MySqlCommand(consumeOtpSql, connection, transaction))
+        {
+            consumeOtpCmd.Parameters.AddWithValue("@id", otpId);
+            await consumeOtpCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     private static bool VerifyPassword(string inputPassword, string storedHash)
