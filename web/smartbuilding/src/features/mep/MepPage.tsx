@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import {
+  getApartments,
   getUtilitySummary,
   getUtilityUsages,
   recordUtilityReading,
@@ -8,7 +9,8 @@ import {
   lockUtilityCycle,
   uploadImageFile,
   type UtilitySummary,
-  type UtilityUsageItem
+  type UtilityUsageItem,
+  type ApartmentOption
 } from '../../data/api'
 import '../../styles/mep.css'
 
@@ -35,6 +37,10 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
   // Modal Register Meter
   const [isRegisterOpen, setIsRegisterOpen] = useState(false)
   const [newApartmentId, setNewApartmentId] = useState('')
+  const [apartmentSearch, setApartmentSearch] = useState('')
+  const [showApartmentOptions, setShowApartmentOptions] = useState(false)
+  const [apartments, setApartments] = useState<ApartmentOption[]>([])
+  const [loadingApartments, setLoadingApartments] = useState(false)
   const [newMeterType, setNewMeterType] = useState('Electricity')
   const [newSerialNumber, setNewSerialNumber] = useState('')
 
@@ -75,6 +81,32 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
   useEffect(() => {
     loadData()
   }, [buildingId, meterType, selectedMonth, selectedYear, floorFilter, search])
+
+  useEffect(() => {
+    if (!isRegisterOpen) return
+
+    let cancelled = false
+    setLoadingApartments(true)
+    getApartments(buildingId)
+      .then((items) => {
+        if (!cancelled) setApartments(items)
+      })
+      .catch((err: Error) => {
+        if (!cancelled) showToast(err.message || 'Không tải được danh sách căn hộ', 'error')
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingApartments(false)
+      })
+
+    return () => { cancelled = true }
+  }, [isRegisterOpen, buildingId])
+
+  const filteredApartments = apartments.filter((apartment) => {
+    const term = apartmentSearch.trim().toLocaleLowerCase('vi')
+    return !term || `${apartment.apartmentNumber} ${apartment.buildingName} ${apartment.floorNumber}`
+      .toLocaleLowerCase('vi')
+      .includes(term)
+  })
 
   const handleInputChange = (meterId: string, val: string) => {
     setInputReadings((prev) => ({ ...prev, [meterId]: val }))
@@ -147,8 +179,12 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
 
   const handleRegisterMeter = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newApartmentId || !newSerialNumber) {
-      showToast('Vui lòng nhập đầy đủ thông tin', 'error')
+      if (!newApartmentId) {
+        showToast('Hãy chọn một căn hộ từ danh sách kết quả tìm kiếm', 'error')
+        return
+      }
+      if (!newSerialNumber.trim()) {
+        showToast('Vui lòng nhập số seri công tơ', 'error')
       return
     }
     try {
@@ -160,6 +196,7 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
       showToast('Đăng ký công tơ mới thành công!')
       setIsRegisterOpen(false)
       setNewApartmentId('')
+        setApartmentSearch('')
       setNewSerialNumber('')
       loadData()
     } catch (err: any) {
@@ -309,7 +346,7 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
         </div>
 
         <div className="mep-actions">
-          <button className="btn-register" onClick={() => setIsRegisterOpen(true)}>
+          <button className="btn-register" onClick={() => { setNewApartmentId(''); setApartmentSearch(''); setIsRegisterOpen(true) }}>
             <Icon name="add" />
             Gắn công tơ mới
           </button>
@@ -560,17 +597,50 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
               <div className="modal-body">
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Mã Căn Hộ (Apartment ID) *
+                    Căn hộ cần lắp công tơ *
                   </label>
-                  <input
-                    type="text"
-                    required
-                    className="mep-input"
-                    style={{ width: '100%' }}
-                    placeholder="Vd: B1-F01-01"
-                    value={newApartmentId}
-                    onChange={(e) => setNewApartmentId(e.target.value)}
-                  />
+                  <div className="mep-apartment-picker">
+                    <input
+                      type="text"
+                      required
+                      className="mep-input"
+                      style={{ width: '100%' }}
+                      placeholder={loadingApartments ? 'Đang tải căn hộ...' : 'Tìm theo mã căn hộ hoặc tòa nhà'}
+                      value={apartmentSearch}
+                      onFocus={() => setShowApartmentOptions(true)}
+                      onChange={(e) => {
+                        setApartmentSearch(e.target.value)
+                        setNewApartmentId('')
+                        setShowApartmentOptions(true)
+                      }}
+                      disabled={loadingApartments}
+                      aria-label="Tìm và chọn căn hộ"
+                      aria-expanded={showApartmentOptions}
+                    />
+                    {showApartmentOptions && !loadingApartments && (
+                      <div className="mep-apartment-options" role="listbox">
+                        {filteredApartments.length ? filteredApartments.slice(0, 100).map((apartment) => (
+                          <button
+                            key={apartment.id}
+                            type="button"
+                            className="mep-apartment-option"
+                            role="option"
+                            aria-selected={newApartmentId === apartment.id}
+                            onClick={() => {
+                              setNewApartmentId(apartment.id)
+                              setApartmentSearch(`${apartment.apartmentNumber} • ${apartment.buildingName} • Tầng ${apartment.floorNumber}`)
+                              setShowApartmentOptions(false)
+                            }}
+                          >
+                            {apartment.apartmentNumber} • {apartment.buildingName} • Tầng {apartment.floorNumber}
+                          </button>
+                        )) : (
+                          <div className="mep-apartment-empty">{apartments.length ? 'Không tìm thấy căn hộ phù hợp' : 'Không có căn hộ trong tòa nhà này'}</div>
+                        )}
+                      </div>
+                    )}
+                    {!newApartmentId && <small className="mep-field-hint">Nhập mã căn, ví dụ AQ-0103, rồi chọn căn hộ trong danh sách.</small>}
+                  </div>
                 </div>
 
                 <div>
@@ -590,17 +660,18 @@ export function MepPage({ query, buildingId }: { query: string; buildingId?: str
 
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Số seri niêm phong đồng hồ *
+                    Số seri đồng hồ *
                   </label>
                   <input
                     type="text"
                     required
                     className="mep-input"
                     style={{ width: '100%' }}
-                    placeholder="Vd: EM-2026-888"
+                    placeholder="Nhập mã in trên đồng hồ, ví dụ EM-2026-888"
                     value={newSerialNumber}
                     onChange={(e) => setNewSerialNumber(e.target.value)}
                   />
+                  <small className="mep-field-hint">Số seri là mã định danh in trên tem hoặc nhãn của công tơ điện/nước. Nhập đúng mã trên thiết bị, không tự đặt.</small>
                 </div>
               </div>
               <div className="modal-footer">

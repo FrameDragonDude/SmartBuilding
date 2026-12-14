@@ -44,6 +44,57 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
+.mep-apartment-picker {
+  position: relative;
+}
+
+.mep-apartment-options {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+}
+
+.mep-apartment-option {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1e293b;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mep-apartment-option:hover,
+.mep-apartment-option[aria-selected='true'] {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.mep-apartment-empty,
+.mep-field-hint {
+  display: block;
+  padding: 8px 10px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.mep-field-hint {
+  padding: 5px 0 0;
+  line-height: 1.45;
+}
+
 .mep-actions {
   display: flex;
   align-items: center;
