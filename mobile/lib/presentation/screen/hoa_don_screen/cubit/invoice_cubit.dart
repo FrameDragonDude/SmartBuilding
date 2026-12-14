@@ -15,9 +15,12 @@ class InvoiceCubit extends Cubit<InvoiceState> {
     GetResidentInvoicesUseCase? getResidentInvoicesUseCase,
     GetInvoiceDetailUseCase? getInvoiceDetailUseCase,
     SubmitPaymentUseCase? submitPaymentUseCase,
-  })  : getResidentInvoicesUseCase = getResidentInvoicesUseCase ?? GetResidentInvoicesUseCase(InvoiceRepository()),
-        getInvoiceDetailUseCase = getInvoiceDetailUseCase ?? GetInvoiceDetailUseCase(InvoiceRepository()),
-        submitPaymentUseCase = submitPaymentUseCase ?? SubmitPaymentUseCase(InvoiceRepository()),
+  })  : getResidentInvoicesUseCase = getResidentInvoicesUseCase ??
+            GetResidentInvoicesUseCase(InvoiceRepository()),
+        getInvoiceDetailUseCase = getInvoiceDetailUseCase ??
+            GetInvoiceDetailUseCase(InvoiceRepository()),
+        submitPaymentUseCase =
+            submitPaymentUseCase ?? SubmitPaymentUseCase(InvoiceRepository()),
         super(InvoiceInitial());
 
   String _currentResidentId = 'Res1';
@@ -38,20 +41,29 @@ class InvoiceCubit extends Cubit<InvoiceState> {
         residentId: _currentResidentId,
         apartmentId: _currentApartmentId,
       );
-      final prevFirstId = current.summary.invoices.isNotEmpty ? current.summary.invoices.first.id : null;
-      final newFirstId = summary.invoices.isNotEmpty ? summary.invoices.first.id : null;
-      final changed = summary.invoices.length != current.summary.invoices.length ||
-          summary.totalUnpaidAmount != current.summary.totalUnpaidAmount ||
-          prevFirstId != newFirstId ||
-          (summary.invoices.isNotEmpty &&
-              current.summary.invoices.isNotEmpty &&
-              summary.invoices.first.status != current.summary.invoices.first.status);
+      final prevFirstId = current.summary.invoices.isNotEmpty
+          ? current.summary.invoices.first.id
+          : null;
+      final newFirstId =
+          summary.invoices.isNotEmpty ? summary.invoices.first.id : null;
+      final changed =
+          summary.invoices.length != current.summary.invoices.length ||
+              summary.totalUnpaidAmount != current.summary.totalUnpaidAmount ||
+              prevFirstId != newFirstId ||
+              (summary.invoices.isNotEmpty &&
+                  current.summary.invoices.isNotEmpty &&
+                  summary.invoices.first.status !=
+                      current.summary.invoices.first.status);
 
       if (changed && !isClosed) {
         final targetId = current.selectedDetail?.id ?? newFirstId;
-        final detail = targetId != null ? await getInvoiceDetailUseCase.execute(targetId) : null;
+        final detail = targetId != null
+            ? await getInvoiceDetailUseCase.execute(targetId)
+            : null;
         if (!isClosed) {
-          emit(current.copyWith(summary: summary, selectedDetail: detail ?? current.selectedDetail));
+          emit(current.copyWith(
+              summary: summary,
+              selectedDetail: detail ?? current.selectedDetail));
         }
       }
     } catch (_) {
@@ -68,7 +80,7 @@ class InvoiceCubit extends Cubit<InvoiceState> {
   Future<void> fetchInvoices({
     String residentId = 'Res1',
     String? status,
-    int? year,
+    int? year = 2026,
     String? apartmentId,
   }) async {
     _currentResidentId = residentId;
@@ -79,20 +91,38 @@ class InvoiceCubit extends Cubit<InvoiceState> {
       final summary = await getResidentInvoicesUseCase.execute(
         residentId: residentId,
         status: status,
-        year: year,
+        year: year == 0 ? null : year,
         apartmentId: apartmentId,
       );
 
       if (summary.invoices.isNotEmpty) {
         final latestInvoice = summary.invoices.first;
         final detail = await getInvoiceDetailUseCase.execute(latestInvoice.id);
-        emit(InvoiceLoaded(summary: summary, selectedDetail: detail));
+        emit(InvoiceLoaded(
+          summary: summary,
+          selectedDetail: detail,
+          selectedYear: year ?? 2026,
+        ));
       } else {
-        emit(InvoiceLoaded(summary: summary));
+        emit(InvoiceLoaded(
+          summary: summary,
+          selectedYear: year ?? 2026,
+        ));
       }
     } catch (e) {
       emit(InvoiceError(e.toString().replaceAll('Exception: ', '')));
     }
+  }
+
+  Future<void> selectYear(int year, {String residentId = 'Res1'}) async {
+    final currentTab =
+        state is InvoiceLoaded ? (state as InvoiceLoaded).activeTab : 2;
+    await fetchInvoices(
+      residentId: residentId,
+      year: year,
+      apartmentId: _currentApartmentId,
+    );
+    changeTab(currentTab);
   }
 
   Future<void> selectInvoiceDetail(String invoiceId) async {
@@ -127,11 +157,17 @@ class InvoiceCubit extends Cubit<InvoiceState> {
       );
       if (success) {
         emit(const InvoicePaymentSuccess("Thanh toán hóa đơn thành công!"));
-        await fetchInvoices(residentId: _currentResidentId);
+        await fetchInvoices(
+          residentId: _currentResidentId,
+          apartmentId: _currentApartmentId,
+        );
       }
     } catch (e) {
       emit(InvoiceError(e.toString().replaceAll('Exception: ', '')));
-      await fetchInvoices(residentId: _currentResidentId);
+      await fetchInvoices(
+        residentId: _currentResidentId,
+        apartmentId: _currentApartmentId,
+      );
     }
   }
 }

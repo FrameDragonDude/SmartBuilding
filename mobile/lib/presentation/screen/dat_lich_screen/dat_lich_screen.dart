@@ -5,7 +5,6 @@ import 'cubit/dat_lich_cubit.dart';
 import 'cubit/dat_lich_state.dart';
 import 'widgets/dat_lich_tab_bar.dart';
 import 'widgets/qr_code_card.dart';
-import 'widgets/equipment_standards_card.dart';
 import 'widgets/dat_lich_actions.dart';
 import 'widgets/support_contact_card.dart';
 
@@ -41,7 +40,7 @@ class DatLichScreen extends StatelessWidget {
             },
           ),
           title: const Text(
-            'Chốt Chỉ Số & Vận Hành Kỹ Thu...',
+            'Mã QR check-in Tiện ích',
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.bold,
@@ -49,19 +48,19 @@ class DatLichScreen extends StatelessWidget {
             ),
           ),
           centerTitle: false,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.help_outline_rounded, color: AppColors.textPrimary),
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("Trợ giúp & Hướng dẫn sử dụng vé tiện ích"),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
-              },
-            ),
-          ],
+          // actions: [
+          //   IconButton(
+          //     icon: const Icon(Icons.help_outline_rounded, color: AppColors.textPrimary),
+          //     onPressed: () {
+          //       ScaffoldMessenger.of(context).showSnackBar(
+          //         const SnackBar(
+          //           content: Text("Trợ giúp & Hướng dẫn sử dụng vé tiện ích"),
+          //           duration: Duration(seconds: 2),
+          //         ),
+          //       );
+          //     },
+          //   ),
+          // ],
         ),
         body: BlocConsumer<DatLichCubit, DatLichState>(
           listener: (context, state) {
@@ -96,12 +95,16 @@ class DatLichScreen extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.error_outline_rounded, size: 64, color: Colors.redAccent),
+                      const Icon(Icons.error_outline_rounded,
+                          size: 64, color: Colors.redAccent),
                       const SizedBox(height: 16),
                       Text(
                         state.errorMessage!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 15, color: AppColors.textPrimary, height: 1.4),
+                        style: const TextStyle(
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                            height: 1.4),
                       ),
                       const SizedBox(height: 24),
                       ElevatedButton.icon(
@@ -116,9 +119,47 @@ class DatLichScreen extends StatelessWidget {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.secondary,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            if (state.isCancelled) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.event_busy_outlined,
+                        size: 64,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Lịch tiện ích này đã bị hủy, không thể xem chi tiết.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextButton(
+                        onPressed: () {
+                          if (Navigator.canPop(context)) {
+                            Navigator.pop(context);
+                          }
+                        },
+                        child: const Text('Quay lại'),
                       ),
                     ],
                   ),
@@ -141,6 +182,7 @@ class DatLichScreen extends StatelessWidget {
                     // Top Segmented Tab Filter Bar
                     DatLichTabBar(
                       selectedIndex: state.selectedTabIndex,
+                      bookingCode: state.bookingCode,
                       onTabSelected: (index) => cubit.selectTab(index),
                     ),
                     const SizedBox(height: 16),
@@ -153,15 +195,16 @@ class DatLichScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
 
-                      // 2. Equipment & Regulations Card
-                      const EquipmentStandardsCard(),
+                      // // 2. Equipment & Regulations Card
+                      // EquipmentStandardsCard(title: state.amenityTitle,),
                       const SizedBox(height: 20),
 
                       // 3. Bottom Action Buttons
                       DatLichActions(
                         onSaveQrPressed: () => cubit.saveQrToGallery(),
                         onSharePressed: () => cubit.shareTicketCode(),
-                        onCancelPressed: () => _showCancelDialog(context, cubit),
+                        onCancelPressed: () =>
+                            _showCancelDialog(context, cubit),
                       ),
                       const SizedBox(height: 20),
 
@@ -170,7 +213,8 @@ class DatLichScreen extends StatelessWidget {
                         onCallPressed: () {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text("Đang gọi Hotline BQL: 1900 8899..."),
+                              content:
+                                  Text("Đang gọi Hotline BQL: 1900 8899..."),
                             ),
                           );
                         },
@@ -196,7 +240,8 @@ class DatLichScreen extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text(
             "Xác nhận hủy đặt chỗ",
             style: TextStyle(fontWeight: FontWeight.bold),
@@ -207,7 +252,8 @@ class DatLichScreen extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text("Quay lại", style: TextStyle(color: AppColors.textSecondary)),
+              child: const Text("Quay lại",
+                  style: TextStyle(color: AppColors.textSecondary)),
             ),
             ElevatedButton(
               onPressed: () {
@@ -216,9 +262,12 @@ class DatLichScreen extends StatelessWidget {
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFDC2626),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
-              child: const Text("Xác nhận hủy", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text("Xác nhận hủy",
+                  style: TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -226,7 +275,8 @@ class DatLichScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildElevatorAccessCard(BuildContext context, DatLichCubit cubit, DatLichState state) {
+  Widget _buildElevatorAccessCard(
+      BuildContext context, DatLichCubit cubit, DatLichState state) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -242,7 +292,10 @@ class DatLichScreen extends StatelessWidget {
               SizedBox(width: 10),
               Text(
                 "Thẻ Thang Máy & Cổng Sảnh",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary),
               ),
             ],
           ),

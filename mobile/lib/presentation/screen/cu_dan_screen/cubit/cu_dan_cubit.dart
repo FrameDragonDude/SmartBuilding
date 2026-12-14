@@ -28,6 +28,29 @@ class CuDanCubit extends Cubit<CuDanState> {
     }
   }
 
+  Future<void> updateProfile({
+    required String residentId,
+    required String fullName,
+    required String phoneNumber,
+    String? email,
+    String? avatarUrl,
+  }) async {
+    try {
+      final success = await residentRepository.updateProfile(
+        residentId: residentId,
+        fullName: fullName,
+        phoneNumber: phoneNumber,
+        email: email,
+        avatarUrl: avatarUrl,
+      );
+      if (success) {
+        await fetchResidentProfile(residentId: residentId);
+      }
+    } catch (e) {
+      emit(CuDanError(e.toString().replaceAll('Exception: ', '')));
+    }
+  }
+
   Future<void> registerVehicle({
     required String residentId,
     required String vehicleType,

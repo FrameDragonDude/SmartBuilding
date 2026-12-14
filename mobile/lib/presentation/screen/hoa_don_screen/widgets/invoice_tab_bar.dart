@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../../../configs/theme/app_color.dart';
 
-class InvoiceTabBar extends StatefulWidget {
-  final Function(int index)? onTabChanged;
+class InvoiceTabBar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int>? onTabChanged;
 
   const InvoiceTabBar({
     super.key,
+    this.selectedIndex = 0,
     this.onTabChanged,
   });
 
-  @override
-  State<InvoiceTabBar> createState() => _InvoiceTabBarState();
-}
-
-class _InvoiceTabBarState extends State<InvoiceTabBar> {
-  int _selectedIndex = 0;
-
-  final List<Map<String, dynamic>> _tabs = const [
+  static const List<Map<String, dynamic>> _tabs = [
     {
       'label': 'Hóa đơn tháng',
       'icon': Icons.receipt_long_rounded,
     },
     {
       'label': 'Chỉ số Điện Nước',
-      'icon': Icons.bolt_outlined,
+      'icon': Icons.speed_rounded,
     },
     {
       'label': 'Lịch sử',
@@ -34,56 +29,59 @@ class _InvoiceTabBarState extends State<InvoiceTabBar> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: AppColors.tabContainerBg,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Row(
-        children: List.generate(_tabs.length, (index) {
-          final isSelected = index == _selectedIndex;
-          final tab = _tabs[index];
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: List.generate(_tabs.length, (index) {
+            final isSelected = index == selectedIndex;
+            final tab = _tabs[index];
 
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _selectedIndex = index;
-                });
-                if (widget.onTabChanged != null) {
-                  widget.onTabChanged!(index);
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: isSelected
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.04),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      tab['icon'],
-                      size: 18,
-                      color: isSelected
-                          ? AppColors.secondary
-                          : AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        tab['label'],
+            return Padding(
+              padding: EdgeInsets.only(
+                left: index == 0 ? 0 : 4,
+                right: index == _tabs.length - 1 ? 0 : 0,
+              ),
+              child: GestureDetector(
+                onTap: () => onTabChanged?.call(index),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected ? Colors.white : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        tab['icon'] as IconData,
+                        size: 18,
+                        color: isSelected
+                            ? AppColors.secondary
+                            : AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        tab['label'] as String,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight:
@@ -92,15 +90,14 @@ class _InvoiceTabBarState extends State<InvoiceTabBar> {
                               ? AppColors.secondary
                               : AppColors.textSecondary,
                         ),
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        }),
+            );
+          }),
+        ),
       ),
     );
   }

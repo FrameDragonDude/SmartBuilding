@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../common/services/notification_service.dart';
 import '../../../../data/repo/complaint_repository.dart';
 import '../../../../domain/usecases/create_complaint_usecase.dart';
 import '../../../../domain/usecases/get_complaints_usecase.dart';
@@ -11,8 +12,10 @@ class KhieuNaiCubit extends Cubit<KhieuNaiState> {
   KhieuNaiCubit({
     GetComplaintsUseCase? getComplaintsUseCase,
     CreateComplaintUseCase? createComplaintUseCase,
-  })  : getComplaintsUseCase = getComplaintsUseCase ?? GetComplaintsUseCase(ComplaintRepository()),
-        createComplaintUseCase = createComplaintUseCase ?? CreateComplaintUseCase(ComplaintRepository()),
+  })  : getComplaintsUseCase =
+            getComplaintsUseCase ?? GetComplaintsUseCase(ComplaintRepository()),
+        createComplaintUseCase = createComplaintUseCase ??
+            CreateComplaintUseCase(ComplaintRepository()),
         super(KhieuNaiInitial());
 
   String? _currentApartmentId;
@@ -36,14 +39,19 @@ class KhieuNaiCubit extends Cubit<KhieuNaiState> {
         status: statusParam,
       );
 
-      emit(KhieuNaiLoaded(summary: summary, selectedFilter: filter ?? 'Tất cả'));
+      emit(
+          KhieuNaiLoaded(summary: summary, selectedFilter: filter ?? 'Tất cả'));
     } catch (e) {
       emit(KhieuNaiError(e.toString().replaceAll('Exception: ', '')));
     }
   }
 
-  void filterComplaints(String filter, {String residentId = 'Res1', String? apartmentId}) {
-    fetchComplaints(residentId: residentId, apartmentId: apartmentId ?? _currentApartmentId, filter: filter);
+  void filterComplaints(String filter,
+      {String residentId = 'Res1', String? apartmentId}) {
+    fetchComplaints(
+        residentId: residentId,
+        apartmentId: apartmentId ?? _currentApartmentId,
+        filter: filter);
   }
 
   Future<void> createComplaint({
@@ -65,7 +73,14 @@ class KhieuNaiCubit extends Cubit<KhieuNaiState> {
         attachedImageUrl: attachedImageUrl,
       );
       if (success) {
-        emit(const ComplaintCreatedSuccess("Tạo khiếu nại/phản hồi thành công!"));
+        emit(const ComplaintCreatedSuccess(
+            "Tạo khiếu nại/phản hồi thành công!"));
+        await NotificationService().showNotificationPopup(
+          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          title: '[Phản hồi mới] $title',
+          body:
+              'BQL vừa tiếp nhận phản hồi sự cố của bạn. Nhấn để xem trạng thái chi tiết trong ứng dụng.',
+        );
         await fetchComplaints(residentId: residentId, apartmentId: targetAptId);
       }
     } catch (e) {

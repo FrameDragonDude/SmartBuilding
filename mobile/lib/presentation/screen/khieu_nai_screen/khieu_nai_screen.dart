@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
@@ -49,180 +50,293 @@ class KhieuNaiScreen extends StatelessWidget {
     }
   }
 
-  void _showCreateComplaintDialog(BuildContext context, KhieuNaiCubit cubit, String currentResidentId) {
-    final formKey = GlobalKey<FormState>();
-    String category = 'Sanitation';
+  void _showCreateComplaintModal(
+    BuildContext parentContext, {
+    required String residentId,
+    String? apartmentId,
+  }) {
     final titleController = TextEditingController();
     final contentController = TextEditingController();
-    final imageController = TextEditingController();
+    final customCategoryController = TextEditingController();
+    String selectedCategory = 'Sanitation';
+    XFile? selectedImageFile;
+    final ImagePicker picker = ImagePicker();
+    final cubit = parentContext.read<KhieuNaiCubit>();
 
     showModalBottomSheet(
-      context: context,
+      context: parentContext,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (bottomSheetContext) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            return Container(
+            Future<void> pickImage(ImageSource source) async {
+              try {
+                final XFile? image = await picker.pickImage(
+                  source: source,
+                  maxWidth: 1024,
+                  maxHeight: 1024,
+                  imageQuality: 80,
+                );
+                if (image != null) {
+                  setModalState(() {
+                    selectedImageFile = image;
+                  });
+                }
+              } catch (_) {}
+            }
+
+            return Padding(
               padding: EdgeInsets.only(
                 left: 20,
                 right: 20,
                 top: 20,
                 bottom: MediaQuery.of(context).viewInsets.bottom + 20,
               ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Gửi phản ánh & Sự cố mới',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Gửi phản ánh sự cố mới',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        ],
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                      ],
+                    ),
+                    const Divider(),
+                    const SizedBox(height: 12),
+
+                    // Category Selector Dropdown
+                    const Text('Danh mục sự cố:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedCategory,
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        value: category,
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'Sanitation',
+                            child: Text('Vệ sinh môi trường')),
+                        DropdownMenuItem(
+                            value: 'Noise', child: Text('Tiếng ồn & An ninh')),
+                        DropdownMenuItem(
+                            value: 'FacilityDamage',
+                            child: Text('Hỏng hóc hạ tầng & Thiết bị')),
+                        DropdownMenuItem(
+                            value: 'Security', child: Text('An ninh & Thẻ từ')),
+                        DropdownMenuItem(
+                            value: 'Other',
+                            child: Text('Khác (Tự nhập danh mục)')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setModalState(() => selectedCategory = val);
+                        }
+                      },
+                    ),
+                    if (selectedCategory == 'Other') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: customCategoryController,
                         decoration: InputDecoration(
-                          labelText: 'Danh mục sự cố',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: 'Sanitation', child: Text('Vệ sinh môi trường')),
-                          DropdownMenuItem(value: 'Security', child: Text('An ninh & Trật tự')),
-                          DropdownMenuItem(value: 'Technical', child: Text('Kỹ thuật / Điện nước')),
-                          DropdownMenuItem(value: 'Noise', child: Text('Tiếng ồn')),
-                          DropdownMenuItem(value: 'Other', child: Text('Dịch vụ khác')),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setModalState(() => category = val);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: titleController,
-                        decoration: InputDecoration(
-                          labelText: 'Tiêu đề sự cố *',
-                          hintText: 'VD: Rò rỉ nước tại bồn rửa, chập đèn hành lang...',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        validator: (value) => (value == null || value.trim().isEmpty)
-                            ? 'Vui lòng nhập tiêu đề phản ánh'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: contentController,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          labelText: 'Nội dung chi tiết *',
-                          hintText: 'Mô tả cụ thể vị trí, thời gian xảy ra và tình trạng sự cố...',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        validator: (value) => (value == null || value.trim().isEmpty)
-                            ? 'Vui lòng nhập nội dung chi tiết'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      InkWell(
-                        onTap: () async {
-                          try {
-                            final picker = ImagePicker();
-                            final img = await picker.pickImage(source: ImageSource.gallery);
-                            if (img != null) {
-                              setModalState(() {
-                                imageController.text = img.name;
-                              });
-                            }
-                          } catch (e) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Lỗi chọn ảnh: $e')),
-                            );
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: AppColors.cardBorder),
-                            borderRadius: BorderRadius.circular(12),
-                            color: AppColors.lightSlateContainer,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.add_photo_alternate_outlined, color: AppColors.secondary, size: 22),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  imageController.text.isNotEmpty
-                                      ? 'Ảnh đã chọn: ${imageController.text}'
-                                      : 'Đính kèm ảnh hiện trường (Bấm để chọn ảnh)',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: imageController.text.isNotEmpty ? FontWeight.bold : FontWeight.normal,
-                                    color: imageController.text.isNotEmpty ? AppColors.secondary : AppColors.textPrimary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (imageController.text.isNotEmpty)
-                                const Icon(Icons.check_circle, color: Colors.green, size: 18),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.secondary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onPressed: () {
-                            if (formKey.currentState?.validate() ?? false) {
-                              Navigator.pop(context);
-                              cubit.createComplaint(
-                                residentId: currentResidentId,
-                                apartmentId: apartmentId,
-                                title: titleController.text.trim(),
-                                content: contentController.text.trim(),
-                                category: category,
-                                attachedImageUrl: imageController.text.trim().isNotEmpty
-                                    ? imageController.text.trim()
-                                    : null,
-                              );
-                            }
-                          },
-                          child: const Text(
-                            'Gửi phản ánh ngay',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
+                          hintText: 'Nhập tên danh mục sự cố mới...',
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ],
-                  ),
+                    const SizedBox(height: 14),
+
+                    // Title TextField
+                    const Text('Tiêu đề phản ánh:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: titleController,
+                      decoration: InputDecoration(
+                        hintText: 'Ví dụ: Đèn hành lang tầng 3 bị hỏng...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Content TextField
+                    const Text('Nội dung chi tiết:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: contentController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText:
+                            'Mô tả chi tiết vị trí và tình trạng sự cố...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Image Attachment Section
+                    const Text('Hình ảnh đính kèm minh chứng:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    if (selectedImageFile != null) ...[
+                      Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.file(
+                              File(selectedImageFile!.path),
+                              height: 140,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: GestureDetector(
+                              onTap: () {
+                                setModalState(() {
+                                  selectedImageFile = null;
+                                });
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close,
+                                    color: Colors.white, size: 18),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => pickImage(ImageSource.gallery),
+                              icon: const Icon(Icons.photo_library_outlined,
+                                  size: 18, color: AppColors.secondary),
+                              label: const Text('Thư viện ảnh',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.secondary)),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(
+                                    color: AppColors.secondary),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => pickImage(ImageSource.camera),
+                              icon: const Icon(Icons.camera_alt_outlined,
+                                  size: 18, color: AppColors.secondary),
+                              label: const Text('Chụp ảnh',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.secondary)),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(
+                                    color: AppColors.secondary),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+
+                    // Submit Button
+                    ElevatedButton.icon(
+                      onPressed: () async {
+                        if (titleController.text.trim().isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content:
+                                    Text('Vui lòng nhập tiêu đề phản ánh!')),
+                          );
+                          return;
+                        }
+
+                        final finalCategory = (selectedCategory == 'Other' &&
+                                customCategoryController.text.trim().isNotEmpty)
+                            ? customCategoryController.text.trim()
+                            : selectedCategory;
+
+                        // Generate an image URL for the attached image or sample photo
+                        String? imageUrl;
+                        if (selectedImageFile != null) {
+                          imageUrl =
+                              'https://storage.bms.vn/complaints/res_${DateTime.now().millisecondsSinceEpoch}.jpg';
+                        }
+
+                        Navigator.pop(context); // Close bottom sheet
+
+                        await cubit.createComplaint(
+                          residentId: residentId,
+                          apartmentId: apartmentId,
+                          title: titleController.text.trim(),
+                          content: contentController.text.trim(),
+                          category: finalCategory,
+                          attachedImageUrl: imageUrl,
+                        );
+                      },
+                      icon: const Icon(Icons.send_rounded, size: 18),
+                      label: const Text('GỬI PHẢN ÁNH SỰ CỐ',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.secondary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -236,9 +350,24 @@ class KhieuNaiScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final currentResId = residentId ?? 'Res1';
     return BlocProvider(
-      create: (context) => KhieuNaiCubit()..fetchComplaints(residentId: currentResId, apartmentId: apartmentId),
+      create: (context) => KhieuNaiCubit()
+        ..fetchComplaints(residentId: currentResId, apartmentId: apartmentId),
       child: Scaffold(
         backgroundColor: AppColors.background,
+        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+        floatingActionButton: Builder(
+          builder: (scaffoldContext) {
+            return FloatingReportButton(
+              onPressed: () {
+                _showCreateComplaintModal(
+                  scaffoldContext,
+                  residentId: currentResId,
+                  apartmentId: apartmentId,
+                );
+              },
+            );
+          },
+        ),
         body: BlocConsumer<KhieuNaiCubit, KhieuNaiState>(
           listener: (context, state) {
             if (state is KhieuNaiError) {
@@ -274,80 +403,76 @@ class KhieuNaiScreen extends StatelessWidget {
                   statusText: _getStatusText(item.status),
                   timeText: item.createdAt,
                   imageUrl: item.attachedImageUrl,
-                  attachmentText: item.attachedImageUrl != null ? '1 ảnh đính kèm' : null,
+                  attachmentText:
+                      item.attachedImageUrl != null ? '1 ảnh đính kèm' : null,
                 );
               }).toList();
 
-              return Stack(
-                children: [
-                  RefreshIndicator(
-                    onRefresh: () async {
-                      await context.read<KhieuNaiCubit>().fetchComplaints(residentId: currentResId, apartmentId: apartmentId);
-                    },
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Header
-                          const ComplaintHeader(),
-                          const SizedBox(height: 16),
+              return RefreshIndicator(
+                onRefresh: () async {
+                  await context.read<KhieuNaiCubit>().fetchComplaints(
+                        residentId: currentResId,
+                        apartmentId: apartmentId,
+                      );
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header
+                      const ComplaintHeader(),
+                      const SizedBox(height: 16),
 
-                          // Stats Cards Section
-                          ComplaintStatsSection(
-                            totalCount: summary.totalCount,
-                            processingCount: summary.pendingCount + summary.processingCount,
-                            completedCount: summary.resolvedCount,
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Category Filter Chips
-                          ComplaintFilterChips(
-                            selectedFilter: state.selectedFilter,
-                            onFilterSelected: (filter) {
-                              context.read<KhieuNaiCubit>().filterComplaints(filter, residentId: currentResId, apartmentId: apartmentId);
-                            },
-                          ),
-                          const SizedBox(height: 16),
-
-                          // List of Complaint Cards
-                          if (cardDataList.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 40),
-                              child: Center(
-                                child: Text('Không có khiếu nại/phản hồi nào'),
-                              ),
-                            )
-                          else
-                            ListView.separated(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: cardDataList.length,
-                              separatorBuilder: (context, index) => const SizedBox(height: 12),
-                              itemBuilder: (context, index) {
-                                return ComplaintCard(
-                                  data: cardDataList[index],
-                                  onTap: () => _showComplaintDetailDialog(context, cardDataList[index]),
-                                );
-                              },
-                            ),
-                        ],
+                      // Stats Cards Section
+                      ComplaintStatsSection(
+                        totalCount: summary.totalCount,
+                        processingCount:
+                            summary.pendingCount + summary.processingCount,
+                        completedCount: summary.resolvedCount,
                       ),
-                    ),
-                  ),
+                      const SizedBox(height: 16),
 
-                  // Floating Action Button at Bottom Right
-                  Positioned(
-                    right: 16,
-                    bottom: 16,
-                    child: FloatingReportButton(
-                      onPressed: () {
-                        _showCreateComplaintDialog(context, context.read<KhieuNaiCubit>(), currentResId);
-                      },
-                    ),
+                      // Category Filter Chips
+                      ComplaintFilterChips(
+                        selectedFilter: state.selectedFilter,
+                        onFilterSelected: (filter) {
+                          context.read<KhieuNaiCubit>().filterComplaints(
+                                filter,
+                                residentId: currentResId,
+                                apartmentId: apartmentId,
+                              );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+
+                      // List of Complaint Cards
+                      if (cardDataList.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 40),
+                          child: Center(
+                            child: Text('Không có khiếu nại/phản hồi nào'),
+                          ),
+                        )
+                      else
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: cardDataList.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            return ComplaintCard(
+                              data: cardDataList[index],
+                              onTap: () => _showComplaintDetailDialog(
+                                  context, cardDataList[index]),
+                            );
+                          },
+                        ),
+                    ],
                   ),
-                ],
+                ),
               );
             }
 
@@ -358,7 +483,8 @@ class KhieuNaiScreen extends StatelessWidget {
     );
   }
 
-  void _showComplaintDetailDialog(BuildContext context, ComplaintCardData data) {
+  void _showComplaintDetailDialog(
+      BuildContext context, ComplaintCardData data) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -373,14 +499,18 @@ class KhieuNaiScreen extends StatelessWidget {
               ),
               child: Text(
                 data.code,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondary),
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.secondary),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 data.title,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -401,7 +531,8 @@ class KhieuNaiScreen extends StatelessWidget {
                   children: [
                     _buildDetailRow('Vị trí:', data.location),
                     const Divider(height: 12),
-                    _buildDetailRow('Thời gian gửi:', data.timeText ?? 'Gần đây'),
+                    _buildDetailRow(
+                        'Thời gian gửi:', data.timeText ?? 'Gần đây'),
                     const Divider(height: 12),
                     _buildDetailRow('Trạng thái xử lý:', data.statusText),
                   ],
@@ -410,18 +541,25 @@ class KhieuNaiScreen extends StatelessWidget {
               const SizedBox(height: 14),
               const Text(
                 'Nội dung phản ánh:',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary),
               ),
               const SizedBox(height: 6),
               Text(
                 data.description,
-                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
+                style: const TextStyle(
+                    fontSize: 13, height: 1.4, color: AppColors.textSecondary),
               ),
               if (data.imageUrl != null && data.imageUrl!.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 const Text(
                   'Hình ảnh minh chứng:',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary),
                 ),
                 const SizedBox(height: 6),
                 ClipRRect(
@@ -435,7 +573,8 @@ class KhieuNaiScreen extends StatelessWidget {
                       height: 120,
                       color: AppColors.lightSlateContainer,
                       child: const Center(
-                        child: Icon(Icons.broken_image_outlined, size: 40, color: Colors.grey),
+                        child: Icon(Icons.broken_image_outlined,
+                            size: 40, color: Colors.grey),
                       ),
                     ),
                   ),
@@ -448,7 +587,8 @@ class KhieuNaiScreen extends StatelessWidget {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.secondary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Đóng', style: TextStyle(color: Colors.white)),
@@ -462,13 +602,18 @@ class KhieuNaiScreen extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        Text(label,
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             value,
             textAlign: TextAlign.end,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
             overflow: TextOverflow.ellipsis,
           ),
         ),

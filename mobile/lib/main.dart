@@ -10,13 +10,19 @@ import 'package:mobile/presentation/screen/home_screen/cubit/home_cubit.dart';
 import 'package:mobile/presentation/screen/home_screen/cubit/home_state.dart';
 import 'package:mobile/presentation/screen/home_screen/home_screen.dart';
 import 'package:mobile/presentation/screen/khieu_nai_screen/khieu_nai_screen.dart';
+import 'package:mobile/presentation/screen/thong_bao_screen/thong_bao_screen.dart';
 import 'package:mobile/presentation/screen/tien_ich_screen/tien_ich_screen.dart';
 
+import 'package:mobile/common/services/notification_service.dart';
+import 'package:mobile/common/services/auth_session.dart';
 import 'configs/theme/app_color.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MyApp());
+  await NotificationService().initialize();
+  final isLoggedIn = await AuthSession.isLoggedIn();
+  final residentId = isLoggedIn ? await AuthSession.getResidentId() : 'Res1';
+  runApp(MyApp(isLoggedIn: isLoggedIn, residentId: residentId));
 }
 
 class AppScrollBehavior extends MaterialScrollBehavior {
@@ -30,16 +36,26 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool isLoggedIn;
+  final String residentId;
+
+  const MyApp({
+    super.key,
+    this.isLoggedIn = false,
+    this.residentId = 'Res1',
+  });
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationService.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'Smart Building',
       scrollBehavior: AppScrollBehavior(),
       theme: ThemeData.light(),
-      home: const LoginScreen(),
+      home: isLoggedIn
+          ? MainNavigationScreen(residentId: residentId)
+          : const LoginScreen(),
     );
   }
 }
@@ -55,7 +71,130 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
+  bool _hasUnreadNotification = true;
   int _selectedApartmentIndex = 0;
+
+  void _showProfileMenu(BuildContext context, String apartmentSubtitle) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (bottomSheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // User header
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: const BoxDecoration(
+                        color: AppColors.secondary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.person,
+                          color: Colors.white, size: 28),
+                    ),
+                    const SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tài khoản Cư dân',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          apartmentSubtitle,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 8),
+
+                // Item 1: Thông tin cá nhân
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.lightBlueContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.person_outline_rounded,
+                        color: AppColors.secondary),
+                  ),
+                  title: const Text(
+                    'Thông tin cá nhân',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: AppColors.textPrimary),
+                  ),
+                  subtitle: const Text('Xem hồ sơ cư dân & hợp đồng cư trú',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary),
+                  onTap: () {
+                    Navigator.pop(bottomSheetContext);
+                    setState(() {
+                      _selectedIndex = 4; // Switch to Cư Dân tab
+                    });
+                  },
+                ),
+                const SizedBox(height: 4),
+
+                // Item 2: Đăng xuất
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.logout_rounded, color: Colors.red),
+                  ),
+                  title: const Text(
+                    'Đăng xuất',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Colors.red),
+                  ),
+                  subtitle: const Text('Thoát khỏi tài khoản cư dân hiện tại',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary),
+                  onTap: () {
+                    Navigator.pop(bottomSheetContext);
+                    _confirmLogout(context);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   void _showApartmentPickerSheet(BuildContext context, HomeState state) {
     if (state is! HomeLoaded) return;
@@ -83,7 +222,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   children: [
                     Text(
                       'Căn hộ của bạn (${apartments.length})',
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.bold),
                     ),
                     IconButton(
                       onPressed: () => Navigator.pop(ctx),
@@ -94,10 +234,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 const Divider(),
                 ...List.generate(apartments.length, (idx) {
                   final apt = apartments[idx];
-                  final isSelected = idx == (_selectedApartmentIndex < apartments.length ? _selectedApartmentIndex : 0);
+                  final isSelected = idx ==
+                      (_selectedApartmentIndex < apartments.length
+                          ? _selectedApartmentIndex
+                          : 0);
                   return ListTile(
                     leading: CircleAvatar(
-                      backgroundColor: isSelected ? AppColors.secondary.withOpacity(0.15) : Colors.grey.shade100,
+                      backgroundColor: isSelected
+                          ? AppColors.secondary.withOpacity(0.15)
+                          : Colors.grey.shade100,
                       child: Icon(
                         Icons.apartment_rounded,
                         color: isSelected ? AppColors.secondary : Colors.grey,
@@ -106,12 +251,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     title: Text(
                       'Căn ${apt.apartmentNumber} · ${apt.buildingName}',
                       style: TextStyle(
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.w500,
                       ),
                     ),
-                    subtitle: Text('${apt.floorNumber} · ${apt.area.toStringAsFixed(0)}m² · ${apt.contractType}'),
+                    subtitle: Text(
+                        '${apt.floorNumber} · ${apt.area.toStringAsFixed(0)}m² · ${apt.contractType}'),
                     trailing: isSelected
-                        ? const Icon(Icons.check_circle, color: AppColors.secondary)
+                        ? const Icon(Icons.check_circle,
+                            color: AppColors.secondary)
                         : null,
                     onTap: () {
                       setState(() => _selectedApartmentIndex = idx);
@@ -131,134 +279,55 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     );
   }
 
-  void _showNotificationsSheet(BuildContext context, HomeState state) {
-    final homeData = state is HomeLoaded ? state.homeData : null;
-    final announcement = homeData?.announcement;
-    final invoice = homeData?.invoice;
-    final booking = homeData?.upcomingBooking;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Thông báo cư dân',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                if (announcement != null && announcement.title.isNotEmpty)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEFF6FF),
-                      child: Icon(Icons.campaign, color: Color(0xFF2563EB)),
-                    ),
-                    title: Text(
-                      announcement.title,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      '${announcement.content}\n${announcement.date} • Hotline BQL: ${announcement.hotline}',
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                  ),
-                if (invoice != null)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor: invoice.status == 'Paid'
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFFFF7ED),
-                      child: Icon(
-                        Icons.receipt_long,
-                        color: invoice.status == 'Paid'
-                            ? const Color(0xFF16A34A)
-                            : const Color(0xFFEA580C),
-                      ),
-                    ),
-                    title: Text(
-                      'Hóa đơn T${invoice.billingMonth}/${invoice.billingYear} (${invoice.invoiceCode})',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      invoice.status == 'Paid'
-                          ? 'Đã thanh toán đầy đủ.'
-                          : 'Trạng thái: ${invoice.status}. Nhấn để xem chi tiết & thanh toán.',
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() => _selectedIndex = 1);
-                    },
-                  ),
-                if (booking != null && booking.amenityName.isNotEmpty)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF0FDF4),
-                      child: Icon(Icons.event_available, color: Color(0xFF16A34A)),
-                    ),
-                    title: Text(
-                      'Lịch đặt tiện ích: ${booking.amenityName}',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      '${booking.bookingDate} (${booking.startTime} - ${booking.endTime}) • ${booking.status}',
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() => _selectedIndex = 2);
-                    },
-                  ),
-                if ((announcement == null || announcement.title.isEmpty) &&
-                    invoice == null &&
-                    booking == null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Center(
-                      child: Text(
-                        'Hiện chưa có thông báo mới từ Ban Quản Lý.',
-                        style: TextStyle(color: Colors.black54),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+  void _confirmLogout(BuildContext parentContext) {
+    showDialog(
+      context: parentContext,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Xác nhận đăng xuất',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text('Bạn có chắc chắn muốn đăng xuất khỏi ứng dụng?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
           ),
-        );
-      },
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await AuthSession.clear();
+              if (!parentContext.mounted) return;
+              Navigator.pushAndRemoveUntil(
+                parentContext,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Đăng xuất'),
+          ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => HomeCubit()..fetchHomeData(residentId: widget.residentId),
+      create: (context) =>
+          HomeCubit()..fetchHomeData(residentId: widget.residentId),
       child: BlocBuilder<HomeCubit, HomeState>(
         builder: (context, state) {
-          final apartments = state is HomeLoaded ? state.homeData.apartments : [];
-          final safeIdx = _selectedApartmentIndex < apartments.length ? _selectedApartmentIndex : 0;
+          final apartments =
+              state is HomeLoaded ? state.homeData.apartments : [];
+          final safeIdx = _selectedApartmentIndex < apartments.length
+              ? _selectedApartmentIndex
+              : 0;
           final activeApt = apartments.isNotEmpty
               ? apartments[safeIdx]
               : (state is HomeLoaded ? state.homeData.resident : null);
@@ -298,9 +367,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             ),
           ];
 
-          final title = activeApt != null
-              ? activeApt.buildingName
-              : "Tòa Ruby Suites";
+          final title =
+              activeApt != null ? activeApt.buildingName : "Tòa Ruby Suites";
           final subtitle = activeApt != null
               ? "Căn hộ ${activeApt.apartmentNumber}${apartments.length > 1 ? ' (${apartments.length} căn)' : ''}"
               : "Căn hộ RB-0101";
@@ -309,13 +377,29 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             appBar: CustomAppBar(
               title: title,
               subtitle: subtitle,
-              onDropdownTap: () => _showApartmentPickerSheet(context, state),
-              onNotificationTap: () => _showNotificationsSheet(context, state),
-              onProfileTap: () {
-                setState(() {
-                  _selectedIndex = 4;
-                });
+              hasUnreadNotification: _hasUnreadNotification,
+              onNotificationTap: () async {
+                final result = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ThongBaoScreen(
+                      residentId: widget.residentId,
+                      onUnreadChanged: (hasUnread) {
+                        setState(() {
+                          _hasUnreadNotification = hasUnread;
+                        });
+                      },
+                    ),
+                  ),
+                );
+                if (result != null) {
+                  setState(() {
+                    _hasUnreadNotification = result;
+                  });
+                }
               },
+              onProfileTap: () => _showProfileMenu(context, subtitle),
+              onDropdownTap: () => _showApartmentPickerSheet(context, state),
             ),
             backgroundColor: AppColors.background,
             bottomNavigationBar: BottomBar(

@@ -11,7 +11,7 @@ import 'widgets/announcement_card.dart';
 
 class HomeScreen extends StatefulWidget {
   final String? residentId;
-  final Function(int)? onNavigateTab;
+  final ValueChanged<int>? onNavigateTab;
   final int selectedApartmentIndex;
   final ValueChanged<int>? onSelectApartment;
 
@@ -63,7 +63,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
-                      context.read<HomeCubit>().fetchHomeData(residentId: widget.residentId ?? 'Res1');
+                      context.read<HomeCubit>().fetchHomeData(
+                          residentId: widget.residentId ?? 'Res1');
                     },
                     child: const Text('Thử lại'),
                   ),
@@ -74,12 +75,16 @@ class _HomeScreenState extends State<HomeScreen> {
         } else if (state is HomeLoaded) {
           final data = state.homeData;
           final apartments = data.apartments;
-          final safeIdx = _selectedAptIndex < apartments.length ? _selectedAptIndex : 0;
-          final activeResident = apartments.isNotEmpty ? apartments[safeIdx] : data.resident;
+          final safeIdx =
+              _selectedAptIndex < apartments.length ? _selectedAptIndex : 0;
+          final activeResident =
+              apartments.isNotEmpty ? apartments[safeIdx] : data.resident;
 
           return RefreshIndicator(
             onRefresh: () async {
-              await context.read<HomeCubit>().fetchHomeData(residentId: widget.residentId ?? 'Res1');
+              await context
+                  .read<HomeCubit>()
+                  .fetchHomeData(residentId: widget.residentId ?? 'Res1');
             },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -89,7 +94,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),
@@ -99,7 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            const Icon(Icons.apartment_rounded, size: 18, color: Color(0xFF2563EB)),
+                            const Icon(Icons.apartment_rounded,
+                                size: 18, color: Color(0xFF2563EB)),
                             const SizedBox(width: 8),
                             ...List.generate(apartments.length, (idx) {
                               final apt = apartments[idx];
@@ -107,13 +114,15 @@ class _HomeScreenState extends State<HomeScreen> {
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
                                 child: ChoiceChip(
-                                  label: Text('${apt.apartmentNumber} · ${apt.buildingName}'),
+                                  label: Text(
+                                      '${apt.apartmentNumber} · ${apt.buildingName}'),
                                   selected: selected,
                                   onSelected: (_) {
                                     setState(() => _selectedAptIndex = idx);
                                     widget.onSelectApartment?.call(idx);
                                     context.read<HomeCubit>().fetchHomeData(
-                                          residentId: widget.residentId ?? 'Res1',
+                                          residentId:
+                                              widget.residentId ?? 'Res1',
                                           apartmentId: apt.apartmentId,
                                         );
                                   },
@@ -140,18 +149,21 @@ class _HomeScreenState extends State<HomeScreen> {
                   QuickActionsGrid(onNavigateTab: widget.onNavigateTab),
                   if (data.invoice != null)
                     InvoiceSummaryCard(
-                      monthYear: "${data.invoice!.billingMonth.toString().padLeft(2, '0')}/${data.invoice!.billingYear}",
+                      monthYear:
+                          "${data.invoice!.billingMonth.toString().padLeft(2, '0')}/${data.invoice!.billingYear}",
                       invoiceCode: data.invoice!.invoiceCode,
                       totalAmount: data.invoice!.totalAmount,
                       paidAmount: data.invoice!.paidAmount,
                       status: data.invoice!.status,
                       paymentGateway: data.invoice!.paymentMethod,
                       paymentDate: data.invoice!.paymentDate,
+                      onTap: () => widget.onNavigateTab?.call(1),
                     )
                   else
                     Container(
                       width: double.infinity,
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -160,12 +172,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.receipt_long_outlined, color: Color(0xFF64748B)),
+                          const Icon(Icons.receipt_long_outlined,
+                              color: Color(0xFF64748B)),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
                               'Căn ${activeResident?.apartmentNumber ?? ''} chưa có hóa đơn phát sinh.',
-                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                              style: const TextStyle(
+                                  color: Color(0xFF64748B), fontSize: 13),
                             ),
                           ),
                         ],

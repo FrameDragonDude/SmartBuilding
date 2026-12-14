@@ -59,7 +59,7 @@ class DatLichActions extends StatelessWidget {
               size: 20,
             ),
             label: const Text(
-              'Chia sẻ mã vé cho khách mời (10 người)',
+              'Chia sẻ mã vé cho khách mời',
               style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 14,
@@ -94,7 +94,7 @@ class DatLichActions extends StatelessWidget {
                 ),
                 SizedBox(width: 8),
                 Text(
-                  'Hủy lịch đặt tiện ích BBQ này',
+                  'Hủy lịch đặt tiện ích này',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,

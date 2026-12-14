@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../configs/theme/app_color.dart';
+import '../../../../data/model/resident_profile_model.dart';
 
 class LegalDocItemData {
   final String id;
@@ -52,10 +53,12 @@ class LegalDocItemData {
 }
 
 class LegalDocumentsSection extends StatefulWidget {
+  final List<ResidentDocumentModel> documents;
   final VoidCallback? onUploadNew;
 
   const LegalDocumentsSection({
     super.key,
+    this.documents = const [],
     this.onUploadNew,
   });
 
@@ -69,62 +72,132 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
   @override
   void initState() {
     super.initState();
-    _docs = [
-      const LegalDocItemData(
-        id: 'DOC-CCCD-01',
-        title: 'CCCD Mặt trước',
-        codeOrSubtitle: '079095001234',
-        subtext: 'Cấp ngày: 10/06/2021',
-        rightText: 'Cục CSQLHC về TTXH',
-        isApproved: true,
-        previewImageUrl:
-            'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
-      ),
-      const LegalDocItemData(
-        id: 'DOC-CCCD-02',
-        title: 'CCCD Mặt sau',
-        codeOrSubtitle: 'Chip điện tử & Vân tay',
-        subtext: 'Đặc điểm nhận dạng: Nốt ruồi cánh mũi',
-        rightText: '10/06/2021',
-        isApproved: true,
-        previewImageUrl:
-            'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
-      ),
-      const LegalDocItemData(
-        id: 'DOC-CT07-01',
-        title: 'Xác nhận Tạm trú (CT07)',
-        codeOrSubtitle: 'Mã: TT-2024-08A',
-        subtext: 'Công an Phường An Phú',
-        rightText: 'Hạn: 01/2026',
-        isApproved: true,
-        customIcon: Icon(Icons.description_outlined,
-            color: AppColors.secondary, size: 22),
-        previewImageUrl:
-            'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
-      ),
-      const LegalDocItemData(
-        id: 'DOC-TAMVANG-01',
-        title: 'Khai báo Tạm vắng (TamVang)',
-        codeOrSubtitle: 'Tùy chọn khi vắng mặt > 30 ngày',
-        subtext: 'Chưa có bản ghi phát sinh',
-        rightText: '',
-        isApproved: false,
-        actionLabel: 'Nộp khai báo',
-        customIcon: Icon(Icons.flight_takeoff_rounded,
-            color: AppColors.textSecondary, size: 22),
-      ),
-      const LegalDocItemData(
-        id: 'DOC-KETHON-01',
-        title: 'Đăng ký kết hôn (GiayKetHon)',
-        codeOrSubtitle: 'Hồ sơ đồng sở hữu / Bảo lãnh',
-        subtext: 'Dành cho cư trú cùng gia đình',
-        rightText: '',
-        isApproved: false,
-        actionLabel: 'Tải lên hồ sơ',
-        customIcon: Icon(Icons.favorite_outline_rounded,
-            color: AppColors.textSecondary, size: 22),
-      ),
-    ];
+    _docs = widget.documents.isEmpty
+        ? [
+            const LegalDocItemData(
+              id: 'DOC-CCCD-01',
+              title: 'CCCD Mặt trước',
+              codeOrSubtitle: '079095001234',
+              subtext: 'Cấp ngày: 10/06/2021',
+              rightText: 'Cục CSQLHC về TTXH',
+              isApproved: true,
+              previewImageUrl:
+                  'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
+            ),
+            const LegalDocItemData(
+              id: 'DOC-CCCD-02',
+              title: 'CCCD Mặt sau',
+              codeOrSubtitle: 'Chip điện tử & Vân tay',
+              subtext: 'Đặc điểm nhận dạng: Nốt ruồi cánh mũi',
+              rightText: '10/06/2021',
+              isApproved: true,
+              previewImageUrl:
+                  'https://images.unsplash.com/photo-1557053910-d9eadeed1c58?auto=format&fit=crop&w=600&q=80',
+            ),
+            const LegalDocItemData(
+              id: 'DOC-CT07-01',
+              title: 'Xác nhận Tạm trú (CT07)',
+              codeOrSubtitle: 'Mã: TT-2024-08A',
+              subtext: 'Công an Phường An Phú',
+              rightText: 'Hạn: 01/2026',
+              isApproved: true,
+              customIcon: Icon(Icons.description_outlined,
+                  color: AppColors.secondary, size: 22),
+              previewImageUrl:
+                  'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
+            ),
+            const LegalDocItemData(
+              id: 'DOC-TAMVANG-01',
+              title: 'Khai báo Tạm vắng (TamVang)',
+              codeOrSubtitle: 'Tùy chọn khi vắng mặt > 30 ngày',
+              subtext: 'Chưa có bản ghi phát sinh',
+              rightText: '',
+              isApproved: false,
+              actionLabel: 'Nộp khai báo',
+              customIcon: Icon(Icons.flight_takeoff_rounded,
+                  color: AppColors.textSecondary, size: 22),
+            ),
+            const LegalDocItemData(
+              id: 'DOC-KETHON-01',
+              title: 'Đăng ký kết hôn (GiayKetHon)',
+              codeOrSubtitle: 'Hồ sơ đồng sở hữu / Bảo lãnh',
+              subtext: 'Dành cho cư trú cùng gia đình',
+              rightText: '',
+              isApproved: false,
+              actionLabel: 'Tải lên hồ sơ',
+              customIcon: Icon(Icons.favorite_outline_rounded,
+                  color: AppColors.textSecondary, size: 22),
+            ),
+          ]
+        : _mapDocuments(widget.documents);
+  }
+
+  @override
+  void didUpdateWidget(covariant LegalDocumentsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.documents != widget.documents &&
+        widget.documents.isNotEmpty) {
+      _docs = _mapDocuments(widget.documents);
+    }
+  }
+
+  List<LegalDocItemData> _mapDocuments(List<ResidentDocumentModel> documents) {
+    return documents.map((document) {
+      final type = document.documentType;
+      final attachment = document.attachmentUrl;
+      return LegalDocItemData(
+        id: document.id,
+        title: _getDocumentTitle(type),
+        codeOrSubtitle: document.documentNumber?.isNotEmpty == true
+            ? document.documentNumber!
+            : 'Mã hồ sơ: ${document.id}',
+        subtext: document.issuedDate?.isNotEmpty == true
+            ? 'Cấp ngày: ${document.issuedDate}'
+            : 'Đã nộp lên hệ thống',
+        rightText: document.issuedPlace ?? '',
+        isApproved: document.verificationStatus.toLowerCase() == 'approved',
+        customIcon: _getDocumentIcon(type),
+        previewImageUrl: attachment.isNotEmpty ? attachment : null,
+      );
+    }).toList();
+  }
+
+  String _getDocumentTitle(String type) {
+    switch (type) {
+      case 'CCCD_Front':
+        return 'CCCD Mặt trước';
+      case 'CCCD_Back':
+        return 'CCCD Mặt sau';
+      case 'TamTru':
+        return 'Xác nhận Tạm trú (CT07)';
+      case 'TamVang':
+        return 'Khai báo Tạm vắng (TamVang)';
+      case 'GiayKetHon':
+        return 'Giấy đăng ký kết hôn (GiayKetHon)';
+      default:
+        return 'Tài liệu Pháp lý ($type)';
+    }
+  }
+
+  Widget _getDocumentIcon(String type) {
+    switch (type) {
+      case 'CCCD_Front':
+      case 'CCCD_Back':
+        return const Icon(Icons.badge_outlined,
+            color: AppColors.secondary, size: 22);
+      case 'TamTru':
+        return const Icon(Icons.description_outlined,
+            color: AppColors.secondary, size: 22);
+      case 'TamVang':
+        return const Icon(Icons.flight_takeoff_rounded,
+            color: AppColors.textSecondary, size: 22);
+      case 'GiayKetHon':
+        return const Icon(Icons.favorite_outline_rounded,
+            color: AppColors.secondary, size: 22);
+      default:
+        return const Icon(Icons.folder_shared_outlined,
+            color: AppColors.secondary, size: 22);
+    }
   }
 
   void _showDocDetailDialog(LegalDocItemData item) {
@@ -154,7 +227,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
             Expanded(
               child: Text(
                 item.title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -193,7 +267,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                 ),
                 child: Column(
                   children: [
-                    _buildRow('Mã hồ sơ:', item.id.isNotEmpty ? item.id : 'N/A'),
+                    _buildRow(
+                        'Mã hồ sơ:', item.id.isNotEmpty ? item.id : 'N/A'),
                     const Divider(height: 12),
                     _buildRow('Số hiệu / Chi tiết:', item.codeOrSubtitle),
                     const Divider(height: 12),
@@ -205,7 +280,9 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                     const Divider(height: 12),
                     _buildRow(
                       'Tình trạng:',
-                      item.isApproved ? 'Đã duyệt (Hợp lệ)' : 'Chưa nộp / Chờ thẩm định',
+                      item.isApproved
+                          ? 'Đã duyệt (Hợp lệ)'
+                          : 'Chưa nộp / Chờ thẩm định',
                     ),
                   ],
                 ),
@@ -214,17 +291,25 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: item.isApproved ? Colors.green.shade50 : Colors.amber.shade50,
+                  color: item.isApproved
+                      ? Colors.green.shade50
+                      : Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: item.isApproved ? Colors.green.shade200 : Colors.amber.shade200,
+                    color: item.isApproved
+                        ? Colors.green.shade200
+                        : Colors.amber.shade200,
                   ),
                 ),
                 child: Row(
                   children: [
                     Icon(
-                      item.isApproved ? Icons.check_circle_outline : Icons.info_outline,
-                      color: item.isApproved ? Colors.green : Colors.amber.shade800,
+                      item.isApproved
+                          ? Icons.check_circle_outline
+                          : Icons.info_outline,
+                      color: item.isApproved
+                          ? Colors.green
+                          : Colors.amber.shade800,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
@@ -235,7 +320,9 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                             : 'Hồ sơ chưa hoàn tất. Vui lòng gửi giấy tờ để hoàn tất thủ tục cư trú.',
                         style: TextStyle(
                           fontSize: 11,
-                          color: item.isApproved ? Colors.green.shade900 : Colors.amber.shade900,
+                          color: item.isApproved
+                              ? Colors.green.shade900
+                              : Colors.amber.shade900,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -250,7 +337,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.secondary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Đóng', style: TextStyle(color: Colors.white)),
@@ -264,14 +352,18 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        Text(label,
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             value,
             textAlign: TextAlign.end,
             style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -329,7 +421,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                   const SizedBox(height: 6),
                   const Text(
                     'Khai báo khi cư dân rời khỏi căn hộ liên tục trên 30 ngày để BQL hỗ trợ an ninh và bảo vệ tài sản.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style:
+                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -339,10 +432,14 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           controller: fromDateController,
                           decoration: InputDecoration(
                             labelText: 'Từ ngày *',
-                            prefixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            prefixIcon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 18),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
-                          validator: (v) => (v == null || v.isEmpty) ? 'Bắt buộc' : null,
+                          validator: (v) =>
+                              (v == null || v.isEmpty) ? 'Bắt buộc' : null,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -351,10 +448,13 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           controller: toDateController,
                           decoration: InputDecoration(
                             labelText: 'Đến ngày *',
-                            prefixIcon: const Icon(Icons.event_outlined, size: 18),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            prefixIcon:
+                                const Icon(Icons.event_outlined, size: 18),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
-                          validator: (v) => (v == null || v.isEmpty) ? 'Bắt buộc' : null,
+                          validator: (v) =>
+                              (v == null || v.isEmpty) ? 'Bắt buộc' : null,
                         ),
                       ),
                     ],
@@ -366,9 +466,12 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                     decoration: InputDecoration(
                       labelText: 'Lý do tạm vắng *',
                       hintText: 'VD: Công tác nước ngoài, về quê nghỉ phép...',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Vui lòng nhập lý do' : null,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Vui lòng nhập lý do'
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -376,9 +479,11 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                     decoration: InputDecoration(
                       labelText: 'Số điện thoại khẩn cấp *',
                       prefixIcon: const Icon(Icons.phone_outlined, size: 18),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Bắt buộc' : null,
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Bắt buộc' : null,
                   ),
                   const SizedBox(height: 20),
                   SizedBox(
@@ -387,16 +492,19 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.secondary,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: () {
                         if (formKey.currentState?.validate() ?? false) {
                           Navigator.pop(modalCtx);
                           setState(() {
-                            final idx = _docs.indexWhere((d) => d.id == 'DOC-TAMVANG-01');
+                            final idx = _docs
+                                .indexWhere((d) => d.id == 'DOC-TAMVANG-01');
                             if (idx != -1) {
                               _docs[idx] = _docs[idx].copyWith(
-                                subtext: 'Vắng: ${fromDateController.text} - ${toDateController.text}',
+                                subtext:
+                                    'Vắng: ${fromDateController.text} - ${toDateController.text}',
                                 rightText: 'Đã tiếp nhận',
                                 isApproved: true,
                                 actionLabel: null,
@@ -405,7 +513,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           });
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Nộp khai báo tạm vắng thành công! BQL đã tiếp nhận thông tin.'),
+                              content: Text(
+                                  'Nộp khai báo tạm vắng thành công! BQL đã tiếp nhận thông tin.'),
                               backgroundColor: AppColors.secondary,
                             ),
                           );
@@ -413,7 +522,10 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                       },
                       child: const Text(
                         'Xác nhận nộp khai báo',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16),
                       ),
                     ),
                   ),
@@ -482,7 +594,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         value: docType,
                         decoration: InputDecoration(
                           labelText: 'Loại hồ sơ pháp lý *',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         items: const [
                           DropdownMenuItem(
@@ -513,9 +626,12 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         decoration: InputDecoration(
                           labelText: 'Số hiệu / Mã giấy tờ *',
                           hintText: 'VD: KH-2024-098, B8972631...',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Vui lòng nhập số hiệu' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Vui lòng nhập số hiệu'
+                            : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -523,7 +639,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         decoration: InputDecoration(
                           labelText: 'Nơi cấp / Cơ quan ban hành',
                           hintText: 'VD: UBND Phường An Phú, TP. Thủ Đức',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -533,7 +650,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         onTap: () async {
                           try {
                             final picker = ImagePicker();
-                            final image = await picker.pickImage(source: ImageSource.gallery);
+                            final image = await picker.pickImage(
+                                source: ImageSource.gallery);
                             if (image != null) {
                               final bytes = await image.readAsBytes();
                               setModalState(() {
@@ -552,16 +670,22 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             border: Border.all(
-                              color: pickedFileName != null ? AppColors.secondary : AppColors.cardBorder,
+                              color: pickedFileName != null
+                                  ? AppColors.secondary
+                                  : AppColors.cardBorder,
                               width: pickedFileName != null ? 1.5 : 1.0,
                             ),
                             borderRadius: BorderRadius.circular(12),
-                            color: pickedFileName != null ? AppColors.lightBlueContainer : AppColors.lightSlateContainer,
+                            color: pickedFileName != null
+                                ? AppColors.lightBlueContainer
+                                : AppColors.lightSlateContainer,
                           ),
                           child: Row(
                             children: [
                               Icon(
-                                pickedFileName != null ? Icons.image_rounded : Icons.cloud_upload_outlined,
+                                pickedFileName != null
+                                    ? Icons.image_rounded
+                                    : Icons.cloud_upload_outlined,
                                 color: AppColors.secondary,
                                 size: 28,
                               ),
@@ -571,8 +695,11 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      pickedFileName ?? 'Đính kèm ảnh chụp / Chọn từ thiết bị',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      pickedFileName ??
+                                          'Đính kèm ảnh chụp / Chọn từ thiết bị',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     Text(
@@ -581,16 +708,24 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                                           : 'Bấm vào đây để chọn tệp từ máy tính / điện thoại',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: pickedFileName != null ? AppColors.secondary : AppColors.textSecondary,
-                                        fontWeight: pickedFileName != null ? FontWeight.w600 : FontWeight.normal,
+                                        color: pickedFileName != null
+                                            ? AppColors.secondary
+                                            : AppColors.textSecondary,
+                                        fontWeight: pickedFileName != null
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                               Icon(
-                                pickedFileName != null ? Icons.check_circle_rounded : Icons.add_photo_alternate_outlined,
-                                color: pickedFileName != null ? Colors.green : AppColors.secondary,
+                                pickedFileName != null
+                                    ? Icons.check_circle_rounded
+                                    : Icons.add_photo_alternate_outlined,
+                                color: pickedFileName != null
+                                    ? Colors.green
+                                    : AppColors.secondary,
                                 size: 22,
                               ),
                             ],
@@ -616,7 +751,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         controller: noteController,
                         decoration: InputDecoration(
                           labelText: 'Ghi chú thêm cho BQL (tùy chọn)',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -626,19 +762,24 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () {
                             if (formKey.currentState?.validate() ?? false) {
                               Navigator.pop(modalCtx);
                               setState(() {
-                                final existingIdx = _docs.indexWhere((d) => d.title == docType);
+                                final existingIdx =
+                                    _docs.indexWhere((d) => d.title == docType);
                                 if (existingIdx != -1) {
-                                  _docs[existingIdx] = _docs[existingIdx].copyWith(
-                                    codeOrSubtitle: docNumberController.text.trim(),
-                                    subtext: placeController.text.trim().isNotEmpty
-                                        ? placeController.text.trim()
-                                        : 'Đã tải tệp đính kèm',
+                                  _docs[existingIdx] =
+                                      _docs[existingIdx].copyWith(
+                                    codeOrSubtitle:
+                                        docNumberController.text.trim(),
+                                    subtext:
+                                        placeController.text.trim().isNotEmpty
+                                            ? placeController.text.trim()
+                                            : 'Đã tải tệp đính kèm',
                                     rightText: 'Chờ duyệt',
                                     isApproved: true,
                                     actionLabel: null,
@@ -648,21 +789,26 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                                     LegalDocItemData(
                                       id: 'DOC-NEW-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}',
                                       title: docType,
-                                      codeOrSubtitle: docNumberController.text.trim(),
-                                      subtext: placeController.text.trim().isNotEmpty
-                                          ? placeController.text.trim()
-                                          : 'Đã tải lên hệ thống',
+                                      codeOrSubtitle:
+                                          docNumberController.text.trim(),
+                                      subtext:
+                                          placeController.text.trim().isNotEmpty
+                                              ? placeController.text.trim()
+                                              : 'Đã tải lên hệ thống',
                                       rightText: 'Chờ duyệt',
                                       isApproved: true,
-                                      customIcon: const Icon(Icons.file_present_outlined,
-                                          color: AppColors.secondary, size: 22),
+                                      customIcon: const Icon(
+                                          Icons.file_present_outlined,
+                                          color: AppColors.secondary,
+                                          size: 22),
                                     ),
                                   );
                                 }
                               });
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Đã nộp hồ sơ "$docType" lên Ban Quản Lý thành công!'),
+                                  content: Text(
+                                      'Đã nộp hồ sơ "$docType" lên Ban Quản Lý thành công!'),
                                   backgroundColor: AppColors.secondary,
                                 ),
                               );
@@ -670,7 +816,10 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           },
                           child: const Text(
                             'Gửi hồ sơ thẩm định',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16),
                           ),
                         ),
                       ),
@@ -900,7 +1049,11 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              item.isApproved ? (item.rightText == 'Chờ duyệt' ? 'Chờ duyệt' : 'Đã duyệt') : 'Chưa nộp',
+                              item.isApproved
+                                  ? (item.rightText == 'Chờ duyệt'
+                                      ? 'Chờ duyệt'
+                                      : 'Đã duyệt')
+                                  : 'Chưa nộp',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -943,7 +1096,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                       if (item.actionLabel != null)
                         InkWell(
                           onTap: () {
-                            if (item.title.contains('TamVang') || item.title.contains('Tạm vắng')) {
+                            if (item.title.contains('TamVang') ||
+                                item.title.contains('Tạm vắng')) {
                               _showTamVangModal();
                             } else {
                               _showUploadDocModal(initialDocType: item.title);
@@ -951,7 +1105,8 @@ class _LegalDocumentsSectionState extends State<LegalDocumentsSection> {
                           },
                           borderRadius: BorderRadius.circular(6),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 2),
                             child: Row(
                               children: [
                                 const Icon(

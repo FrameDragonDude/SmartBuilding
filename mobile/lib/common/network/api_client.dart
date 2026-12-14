@@ -6,12 +6,18 @@ import 'interceptor.dart';
 class ApiClient {
   late final Dio dio;
 
+  // Máy thật: IP Wi‑Fi của PC (không dùng 10.0.2.2 — chỉ cho emulator).
+  // Đổi IP nếu Wi‑Fi đổi: flutter run --dart-define=API_HOST=192.168.x.x
+  // Emulator: flutter run --dart-define=API_HOST=10.0.2.2
   static String get baseUrl {
+    const host = String.fromEnvironment(
+      'API_HOST',
+      defaultValue: '192.168.102.22',
+    );
     if (kIsWeb) {
       return 'http://localhost:5169/api';
-    } else {
-      return 'http://10.0.2.2:5169/api';
     }
+    return 'http://$host:5169/api';
   }
 
   ApiClient() {

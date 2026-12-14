@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../configs/theme/app_color.dart';
 
 class QuickActionsGrid extends StatelessWidget {
-  final Function(int)? onNavigateTab;
+  final ValueChanged<int>? onNavigateTab;
 
   const QuickActionsGrid({super.key, this.onNavigateTab});
 
@@ -47,7 +47,8 @@ class QuickActionsGrid extends StatelessWidget {
               child: Container(
                 height: 115,
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                 decoration: BoxDecoration(
                   color: AppColors.cardBackground,
                   borderRadius: BorderRadius.circular(18),
