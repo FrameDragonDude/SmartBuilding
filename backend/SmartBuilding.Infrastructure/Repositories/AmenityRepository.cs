@@ -257,44 +257,133 @@ public class AmenityRepository : IAmenityRepository
 
     public async Task<string> CreateBookingAsync(CreateAmenityBookingRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.EndTime <= request.StartTime)
+            throw new InvalidOperationException("Thời gian kết thúc phải lớn hơn thời gian bắt đầu!");
+        if (request.NumberOfGuests <= 0)
+            throw new InvalidOperationException("Số lượng khách tham gia phải lớn hơn 0!");
+
         await using var connection = _connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
 
-        string apartmentId;
-        if (!string.IsNullOrWhiteSpace(request.ApartmentId))
+        try
         {
-            apartmentId = request.ApartmentId.Trim();
+            // Lock the amenity row to prevent concurrent overbooking for the same amenity
+            const string amenitySql = """
+                SELECT Name, MaxCapacity, IsActive
+                FROM Amenities
+                WHERE Id = @AmenityId
+                LIMIT 1
+                FOR UPDATE;
+                """;
+            string amenityName;
+            int maxCapacity;
+            bool isActive;
+            await using (var amCmd = new MySqlCommand(amenitySql, connection, transaction))
+            {
+                amCmd.Parameters.AddWithValue("@AmenityId", request.AmenityId);
+                await using var reader = await amCmd.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken))
+                    throw new InvalidOperationException("Không tìm thấy tiện ích được chọn!");
+
+                amenityName = reader.GetString("Name");
+                maxCapacity = reader.GetInt32("MaxCapacity");
+                isActive = reader.GetBoolean("IsActive");
+            }
+
+            if (!isActive)
+                throw new InvalidOperationException($"Tiện ích '{amenityName}' hiện đang tạm ngưng hoạt động!");
+
+            if (request.NumberOfGuests > maxCapacity)
+                throw new InvalidOperationException($"Số khách ({request.NumberOfGuests}) vượt quá sức chứa tối đa ({maxCapacity}) của {amenityName}!");
+
+            string apartmentId;
+            if (!string.IsNullOrWhiteSpace(request.ApartmentId))
+            {
+                apartmentId = request.ApartmentId.Trim();
+            }
+            else
+            {
+                const string aptSql = "SELECT ApartmentId FROM ApartmentHistories WHERE ResidentId = @ResId AND IsCurrent = 1 LIMIT 1;";
+                await using var aptCmd = new MySqlCommand(aptSql, connection, transaction);
+                aptCmd.Parameters.AddWithValue("@ResId", request.ResidentId);
+                var res = await aptCmd.ExecuteScalarAsync(cancellationToken);
+                apartmentId = res?.ToString() ?? "B1-F01-01";
+            }
+
+            // Check duplicate booking for the same apartment in an overlapping time slot
+            const string duplicateSql = """
+                SELECT COUNT(1)
+                FROM AmenityBookings
+                WHERE AmenityId = @AmenityId
+                  AND ApartmentId = @ApartmentId
+                  AND Status = 'Confirmed'
+                  AND StartTime < @EndTime
+                  AND EndTime > @StartTime;
+                """;
+            await using (var dupCmd = new MySqlCommand(duplicateSql, connection, transaction))
+            {
+                dupCmd.Parameters.AddWithValue("@AmenityId", request.AmenityId);
+                dupCmd.Parameters.AddWithValue("@ApartmentId", apartmentId);
+                dupCmd.Parameters.AddWithValue("@StartTime", request.StartTime);
+                dupCmd.Parameters.AddWithValue("@EndTime", request.EndTime);
+                var dupCount = Convert.ToInt32(await dupCmd.ExecuteScalarAsync(cancellationToken));
+                if (dupCount > 0)
+                    throw new InvalidOperationException($"Căn hộ đã có lịch đặt '{amenityName}' trùng trong khung giờ này!");
+            }
+
+            // Check total capacity across overlapping confirmed bookings
+            const string capacitySql = """
+                SELECT COALESCE(SUM(NumberOfGuests), 0)
+                FROM AmenityBookings
+                WHERE AmenityId = @AmenityId
+                  AND Status = 'Confirmed'
+                  AND StartTime < @EndTime
+                  AND EndTime > @StartTime;
+                """;
+            int usedCapacity;
+            await using (var capCmd = new MySqlCommand(capacitySql, connection, transaction))
+            {
+                capCmd.Parameters.AddWithValue("@AmenityId", request.AmenityId);
+                capCmd.Parameters.AddWithValue("@StartTime", request.StartTime);
+                capCmd.Parameters.AddWithValue("@EndTime", request.EndTime);
+                usedCapacity = Convert.ToInt32(await capCmd.ExecuteScalarAsync(cancellationToken));
+            }
+
+            if (usedCapacity + request.NumberOfGuests > maxCapacity)
+            {
+                var remaining = Math.Max(0, maxCapacity - usedCapacity);
+                throw new InvalidOperationException($"Khung giờ đã hết chỗ! Tiện ích '{amenityName}' chỉ còn trống {remaining}/{maxCapacity} suất.");
+            }
+
+            var bookingId = $"AB_{Guid.NewGuid().ToString("N")[..8]}";
+
+            const string insertSql = """
+                INSERT INTO AmenityBookings (Id, AmenityId, ResidentId, ApartmentId, StartTime, EndTime, NumberOfGuests, Status, CreatedAt)
+                VALUES (@Id, @AmenityId, @ResidentId, @ApartmentId, @StartTime, @EndTime, @Guests, 'Confirmed', NOW(6));
+                """;
+
+            await using (var cmd = new MySqlCommand(insertSql, connection, transaction))
+            {
+                cmd.Parameters.AddWithValue("@Id", bookingId);
+                cmd.Parameters.AddWithValue("@AmenityId", request.AmenityId);
+                cmd.Parameters.AddWithValue("@ResidentId", request.ResidentId);
+                cmd.Parameters.AddWithValue("@ApartmentId", apartmentId);
+                cmd.Parameters.AddWithValue("@StartTime", request.StartTime);
+                cmd.Parameters.AddWithValue("@EndTime", request.EndTime);
+                cmd.Parameters.AddWithValue("@Guests", request.NumberOfGuests);
+
+                await cmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return bookingId;
         }
-        else
+        catch
         {
-            const string aptSql = "SELECT ApartmentId FROM ApartmentHistories WHERE ResidentId = @ResId AND IsCurrent = 1 LIMIT 1;";
-            await using var aptCmd = new MySqlCommand(aptSql, connection);
-            aptCmd.Parameters.AddWithValue("@ResId", request.ResidentId);
-            var res = await aptCmd.ExecuteScalarAsync(cancellationToken);
-            apartmentId = res?.ToString() ?? "B1-F01-01";
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
-
-        var bookingId = $"AB_{Guid.NewGuid().ToString("N")[..8]}";
-
-        const string insertSql = """
-            INSERT INTO AmenityBookings (Id, AmenityId, ResidentId, ApartmentId, StartTime, EndTime, NumberOfGuests, Status, CreatedAt)
-            VALUES (@Id, @AmenityId, @ResidentId, @ApartmentId, @StartTime, @EndTime, @Guests, 'Confirmed', NOW(6));
-            """;
-
-        await using (var cmd = new MySqlCommand(insertSql, connection))
-        {
-            cmd.Parameters.AddWithValue("@Id", bookingId);
-            cmd.Parameters.AddWithValue("@AmenityId", request.AmenityId);
-            cmd.Parameters.AddWithValue("@ResidentId", request.ResidentId);
-            cmd.Parameters.AddWithValue("@ApartmentId", apartmentId);
-            cmd.Parameters.AddWithValue("@StartTime", request.StartTime);
-            cmd.Parameters.AddWithValue("@EndTime", request.EndTime);
-            cmd.Parameters.AddWithValue("@Guests", request.NumberOfGuests);
-
-            await cmd.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        return bookingId;
     }
 
     public async Task<bool> CancelBookingAsync(string bookingId, CancellationToken cancellationToken = default)

@@ -321,8 +321,9 @@ public class AuthRepository : IAuthRepository
         if (string.Equals(inputPassword, storedHash, StringComparison.Ordinal))
             return true;
 
-        // 3. Fallback for sample seed data in database
-        if (storedHash.StartsWith("$2a$11$Z8eEw"))
+        // 3. Fallback for sample seed data in database (demo password: "123456")
+        if (storedHash.StartsWith("$2a$11$Z8eEw", StringComparison.Ordinal) &&
+            string.Equals(inputPassword, "123456", StringComparison.Ordinal))
             return true;
 
         return false;

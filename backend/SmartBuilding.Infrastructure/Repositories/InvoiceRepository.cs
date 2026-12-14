@@ -258,7 +258,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
             decimal amount = 0;
             string? invoiceId = null;
 
-            const string getPaymentSql = "SELECT InvoiceId, Amount FROM Payments WHERE Id = @PaymentId;";
+            const string getPaymentSql = "SELECT InvoiceId, Amount FROM Payments WHERE Id = @PaymentId AND Status = 'Pending' FOR UPDATE;";
             await using (var getCmd = new MySqlCommand(getPaymentSql, connection, tx))
             {
                 getCmd.Parameters.AddWithValue("@PaymentId", paymentId);
@@ -270,14 +270,23 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 }
             }
 
-            if (invoiceId == null) return false;
+            if (invoiceId == null)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return false;
+            }
 
-            // Update Payment to Success
-            const string updatePaymentSql = "UPDATE Payments SET Status = 'Success' WHERE Id = @PaymentId;";
+            // Update Payment to Success (guarded by Status = 'Pending' to prevent double-approval)
+            const string updatePaymentSql = "UPDATE Payments SET Status = 'Success' WHERE Id = @PaymentId AND Status = 'Pending';";
             await using (var updateCmd = new MySqlCommand(updatePaymentSql, connection, tx))
             {
                 updateCmd.Parameters.AddWithValue("@PaymentId", paymentId);
-                await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+                var updatedPayments = await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+                if (updatedPayments == 0)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    return false;
+                }
             }
 
             // Update Invoice PaidAmount & Status
@@ -308,7 +317,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
     {
         await using var connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
-        const string sql = "UPDATE Payments SET Status = 'Failed' WHERE Id = @PaymentId;";
+        const string sql = "UPDATE Payments SET Status = 'Failed' WHERE Id = @PaymentId AND Status = 'Pending';";
         await using var cmd = new MySqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("@PaymentId", paymentId);
         var rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
@@ -918,7 +927,7 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
         return detail;
     }
 
-    public async Task<bool> SubmitPaymentAsync(
+    public async Task<SubmitInvoicePaymentResult?> SubmitPaymentAsync(
         string invoiceId,
         SubmitInvoicePaymentRequest request,
         CancellationToken cancellationToken)
@@ -942,7 +951,8 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 }
                 else
                 {
-                    return false;
+                    await tx.RollbackAsync(cancellationToken);
+                    return null;
                 }
             }
 
@@ -953,14 +963,16 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 _ => "BankTransfer"
             };
 
+            var requiresManualApproval = string.Equals(normalizedMethod, "BankTransfer", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(request.ProofReceiptUrl);
+            var paymentStatus = requiresManualApproval ? "Pending" : "Success";
+
             var paymentId = "Pay-" + Guid.NewGuid().ToString("N")[..8];
             var txnCode = $"TXN_{normalizedMethod.ToUpper()}_{DateTime.Now:yyyyMMdd}_{Guid.NewGuid().ToString("N")[..4]}";
-            var newPaidAmount = currentPaid + request.Amount;
-            var newStatus = newPaidAmount >= totalAmount ? "Paid" : "PartiallyPaid";
 
             const string insertPaySql = """
                 INSERT INTO Payments (Id, InvoiceId, TransactionCode, PaymentMethod, Amount, ProofReceiptUrl, PaymentDate, Status, PayerNote)
-                VALUES (@Id, @InvoiceId, @TxnCode, @Method, @Amount, @ProofUrl, NOW(6), 'Success', @Note);
+                VALUES (@Id, @InvoiceId, @TxnCode, @Method, @Amount, @ProofUrl, NOW(6), @Status, @Note);
                 """;
 
             await using (var payCmd = new MySqlCommand(insertPaySql, connection, tx))
@@ -971,26 +983,35 @@ public sealed class InvoiceRepository(MySqlConnectionFactory connectionFactory) 
                 payCmd.Parameters.AddWithValue("@Method", normalizedMethod);
                 payCmd.Parameters.AddWithValue("@Amount", request.Amount);
                 payCmd.Parameters.AddWithValue("@ProofUrl", (object?)request.ProofReceiptUrl ?? DBNull.Value);
+                payCmd.Parameters.AddWithValue("@Status", paymentStatus);
                 payCmd.Parameters.AddWithValue("@Note", (object?)request.PayerNote ?? DBNull.Value);
                 await payCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            const string updateInvSql = """
-                UPDATE MonthlyInvoices
-                SET PaidAmount = @NewPaidAmount, Status = @NewStatus
-                WHERE Id = @InvoiceId;
-                """;
-
-            await using (var updCmd = new MySqlCommand(updateInvSql, connection, tx))
+            // Only update invoice balance immediately for non-UNC direct payments;
+            // BankTransfer / UNC receipts stay Pending until Accountant approves them.
+            if (!requiresManualApproval)
             {
-                updCmd.Parameters.AddWithValue("@NewPaidAmount", newPaidAmount);
-                updCmd.Parameters.AddWithValue("@NewStatus", newStatus);
-                updCmd.Parameters.AddWithValue("@InvoiceId", invoiceId);
-                await updCmd.ExecuteNonQueryAsync(cancellationToken);
+                var newPaidAmount = Math.Min(totalAmount, currentPaid + request.Amount);
+                var newStatus = newPaidAmount >= totalAmount ? "Paid" : "PartiallyPaid";
+
+                const string updateInvSql = """
+                    UPDATE MonthlyInvoices
+                    SET PaidAmount = @NewPaidAmount, Status = @NewStatus
+                    WHERE Id = @InvoiceId;
+                    """;
+
+                await using (var updCmd = new MySqlCommand(updateInvSql, connection, tx))
+                {
+                    updCmd.Parameters.AddWithValue("@NewPaidAmount", newPaidAmount);
+                    updCmd.Parameters.AddWithValue("@NewStatus", newStatus);
+                    updCmd.Parameters.AddWithValue("@InvoiceId", invoiceId);
+                    await updCmd.ExecuteNonQueryAsync(cancellationToken);
+                }
             }
 
             await tx.CommitAsync(cancellationToken);
-            return true;
+            return new SubmitInvoicePaymentResult(paymentId, txnCode, normalizedMethod, paymentStatus);
         }
         catch
         {

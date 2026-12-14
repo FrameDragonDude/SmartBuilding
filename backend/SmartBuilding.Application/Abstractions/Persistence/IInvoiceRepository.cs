@@ -42,7 +42,7 @@ public interface IInvoiceRepository
         string invoiceId,
         CancellationToken cancellationToken);
 
-    Task<bool> SubmitPaymentAsync(
+    Task<SubmitInvoicePaymentResult?> SubmitPaymentAsync(
         string invoiceId,
         SubmitInvoicePaymentRequest request,
         CancellationToken cancellationToken);

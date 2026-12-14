@@ -19,7 +19,15 @@ builder.Services.AddHttpClient<IPasswordResetDeliveryService, PasswordResetDeliv
 var app = builder.Build();
 app.UseCors();
 app.UseStaticFiles();
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "SmartBuilding API v1");
+        options.RoutePrefix = "swagger";
+    });
+}
 
 await PasswordResetSchema.EnsureAsync(connectionString);
 
@@ -966,10 +974,22 @@ app.MapPost("/api/invoices/{invoiceId}/pay", async (
         return Results.BadRequest(new { message = "Số tiền thanh toán phải lớn hơn 0!" });
     }
 
-    var success = await repository.SubmitPaymentAsync(invoiceId, request, token);
-    return success
-        ? Results.Ok(new { message = "Thanh toán hóa đơn thành công!" })
-        : Results.NotFound(new { message = "Không tìm thấy hóa đơn để thanh toán." });
+    var result = await repository.SubmitPaymentAsync(invoiceId, request, token);
+    if (result is null)
+        return Results.NotFound(new { message = "Không tìm thấy hóa đơn để thanh toán." });
+
+    var message = string.Equals(result.Status, "Pending", StringComparison.OrdinalIgnoreCase)
+        ? "Đã gửi biên lai chuyển khoản, đang chờ Kế toán xác nhận!"
+        : "Thanh toán hóa đơn thành công!";
+
+    return Results.Ok(new
+    {
+        paymentId = result.PaymentId,
+        transactionCode = result.TransactionCode,
+        paymentMethod = result.PaymentMethod,
+        status = result.Status,
+        message
+    });
 });
 
 app.MapGet("/api/invoices", async (
@@ -1015,7 +1035,7 @@ app.MapPost("/api/invoices/payments/{paymentId}/approve", async (
     var success = await repository.ApprovePaymentAsync(paymentId, token);
     return success
         ? Results.Ok(new { message = "Xác nhận đối soát thành công! Đã ghi nhận thanh toán vào hóa đơn." })
-        : Results.NotFound(new { message = "Không tìm thấy giao dịch này." });
+        : Results.NotFound(new { message = "Không tìm thấy giao dịch đang chờ duyệt hoặc giao dịch đã được xử lý trước đó." });
 });
 
 app.MapPost("/api/invoices/payments/{paymentId}/reject", async (
@@ -1026,7 +1046,7 @@ app.MapPost("/api/invoices/payments/{paymentId}/reject", async (
     var success = await repository.RejectPaymentAsync(paymentId, token);
     return success
         ? Results.Ok(new { message = "Đã từ chối chứng từ thanh toán." })
-        : Results.NotFound(new { message = "Không tìm thấy giao dịch này." });
+        : Results.NotFound(new { message = "Không tìm thấy giao dịch đang chờ duyệt hoặc giao dịch đã được xử lý trước đó." });
 });
 
 app.MapPost("/api/invoices/penalties/{penaltyId}/waive", async (
@@ -1217,6 +1237,9 @@ app.MapGet("/api/complaints/{id}", async (
     return item is null ? Results.NotFound(new { message = "Không tìm thấy phiếu khiếu nại" }) : Results.Ok(item);
 });
 
+string[] validComplaintCategories = ["Sanitation", "Noise", "Security", "FacilityDamage"];
+string[] validComplaintStatuses = ["Pending", "Assigned", "Processing", "Resolved", "Closed"];
+
 app.MapPost("/api/complaints", async (
     CreateComplaintRequest request,
     IComplaintRepository repository,
@@ -1225,10 +1248,22 @@ app.MapPost("/api/complaints", async (
     if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Content))
         return Results.BadRequest(new { message = "Tiêu đề và nội dung phản ánh không được để trống" });
 
+    var matchedCategory = validComplaintCategories.FirstOrDefault(
+        c => string.Equals(c, request.Category?.Trim(), StringComparison.OrdinalIgnoreCase));
+    if (matchedCategory is null)
+        return Results.BadRequest(new
+        {
+            message = $"Danh mục phản ánh '{request.Category}' không hợp lệ. Chỉ chấp nhận: {string.Join(", ", validComplaintCategories)}."
+        });
+
     try
     {
-        var id = await repository.CreateComplaintAsync(request, token);
+        var id = await repository.CreateComplaintAsync(request with { Category = matchedCategory }, token);
         return Results.Created($"/api/complaints/{id}", new { id, complaintId = id, message = "Tiếp nhận phiếu phản ánh sự cố thành công!" });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
     }
     catch (Exception ex)
     {
@@ -1244,10 +1279,24 @@ app.MapPost("/api/complaints/create", async (
     if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Content))
         return Results.BadRequest(new { message = "Tiêu đề và nội dung phản ánh không được để trống" });
 
+    var matchedCategory = validComplaintCategories.FirstOrDefault(
+        c => string.Equals(c, request.Category?.Trim(), StringComparison.OrdinalIgnoreCase));
+    if (matchedCategory is null)
+        return Results.BadRequest(new
+        {
+            message = $"Danh mục phản ánh '{request.Category}' không hợp lệ. Chỉ chấp nhận: {string.Join(", ", validComplaintCategories)}."
+        });
+
+    request.Category = matchedCategory;
+
     try
     {
         var id = await repository.CreateComplaintAsync(request, token);
         return Results.Created($"/api/complaints/{id}", new { id, complaintId = id, message = "Tiếp nhận phiếu phản ánh sự cố thành công!" });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
     }
     catch (Exception ex)
     {
@@ -1288,9 +1337,17 @@ app.MapPut("/api/complaints/{id}/status", async (
     IComplaintRepository repository,
     CancellationToken token) =>
 {
-    var success = await repository.UpdateStatusAsync(id, request.Status, token);
+    var matchedStatus = validComplaintStatuses.FirstOrDefault(
+        s => string.Equals(s, request.Status?.Trim(), StringComparison.OrdinalIgnoreCase));
+    if (matchedStatus is null)
+        return Results.BadRequest(new
+        {
+            message = $"Trạng thái '{request.Status}' không hợp lệ. Chỉ chấp nhận: {string.Join(", ", validComplaintStatuses)}."
+        });
+
+    var success = await repository.UpdateStatusAsync(id, matchedStatus, token);
     return success
-        ? Results.Ok(new { message = $"Đã cập nhật trạng thái sự cố sang '{request.Status}' thành công!" })
+        ? Results.Ok(new { message = $"Đã cập nhật trạng thái sự cố sang '{matchedStatus}' thành công!" })
         : Results.NotFound(new { message = "Không tìm thấy phiếu khiếu nại" });
 });
 
@@ -1553,6 +1610,14 @@ app.MapPost("/api/amenities/book", async (
     {
         var bookingId = await repository.CreateBookingAsync(request, token);
         return Results.Created($"/api/amenities/bookings/{bookingId}", new { bookingId, message = "Đặt lịch tiện ích thành công!" });
+    }
+    catch (InvalidOperationException ex)
+    {
+        var isConflict = ex.Message.Contains("hết chỗ", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.Contains("trùng", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.Contains("vượt quá sức chứa", StringComparison.OrdinalIgnoreCase);
+        var statusCode = isConflict ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+        return Results.Json(new { message = ex.Message, detail = ex.Message, title = "Lỗi đặt lịch tiện ích" }, statusCode: statusCode);
     }
     catch (Exception ex)
     {
@@ -2792,22 +2857,50 @@ app.MapPost("/api/upload", async (
     if (safeFolder is not ("uploads" or "complaints" or "meters" or "docs" or "vehicles"))
         safeFolder = "uploads";
 
+    var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+    var contentType = (file.ContentType ?? string.Empty).Trim().ToLowerInvariant();
+    var allowedImages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".png"] = "image/png",
+        [".webp"] = "image/webp"
+    };
+
     if (safeFolder == "vehicles")
     {
-        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-        var contentType = file.ContentType.ToLowerInvariant();
-        var allowedImages = new Dictionary<string, string>
-        {
-            [".jpg"] = "image/jpeg",
-            [".jpeg"] = "image/jpeg",
-            [".png"] = "image/png",
-            [".webp"] = "image/webp"
-        };
         if (file.Length > 10 * 1024 * 1024 ||
             !allowedImages.TryGetValue(extension, out var expectedContentType) ||
             contentType != expectedContentType)
         {
             return Results.BadRequest(new { message = "Ảnh phương tiện phải là JPG, PNG hoặc WebP và nhỏ hơn 10 MB" });
+        }
+    }
+    else
+    {
+        var allowPdf = safeFolder is "docs" or "uploads";
+        var maxBytes = safeFolder == "docs" ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+        var allowedMap = new Dictionary<string, string>(allowedImages, StringComparer.OrdinalIgnoreCase);
+        if (allowPdf)
+            allowedMap[".pdf"] = "application/pdf";
+
+        if (file.Length > maxBytes)
+        {
+            var maxMb = maxBytes / (1024 * 1024);
+            return Results.BadRequest(new { message = $"Dung lượng tệp vượt quá giới hạn tối đa {maxMb} MB." });
+        }
+
+        if (string.IsNullOrWhiteSpace(extension) || !allowedMap.TryGetValue(extension, out var expectedMime))
+        {
+            var allowedLabel = allowPdf ? "JPG, PNG, WebP hoặc PDF" : "JPG, PNG hoặc WebP";
+            return Results.BadRequest(new { message = $"Định dạng tệp không hợp lệ. Chỉ chấp nhận {allowedLabel}." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(contentType) &&
+            contentType != "application/octet-stream" &&
+            contentType != expectedMime)
+        {
+            return Results.BadRequest(new { message = $"Loại nội dung tệp ({contentType}) không khớp với phần mở rộng {extension}." });
         }
     }
 
@@ -2818,9 +2911,7 @@ app.MapPost("/api/upload", async (
     var targetDir = Path.Combine(webRoot, "storage", safeFolder);
     Directory.CreateDirectory(targetDir);
 
-    var ext = Path.GetExtension(file.FileName);
-    if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
-    var fileName = $"{Guid.NewGuid():N}{ext}";
+    var fileName = $"{Guid.NewGuid():N}{extension}";
     var fullPath = Path.Combine(targetDir, fileName);
 
     await using (var stream = File.Create(fullPath))

@@ -96,3 +96,9 @@ public class SubmitInvoicePaymentRequest
     public string? ProofReceiptUrl { get; set; }
     public string? PayerNote { get; set; }
 }
+
+public sealed record SubmitInvoicePaymentResult(
+    string PaymentId,
+    string TransactionCode,
+    string PaymentMethod,
+    string Status);
